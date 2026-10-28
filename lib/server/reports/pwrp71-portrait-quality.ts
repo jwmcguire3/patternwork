@@ -2,6 +2,7 @@
  * shape, references and known failure signals; they do not certify psychological
  * truth or literary merit. Semantic judgments remain an independent review task.
  */
+import { resolveDraftAnchor } from './pwrp71-review-anchors.ts';
 type Row = Record<string, any>;
 export interface PortraitIssue { code: string; path: string; message: string }
 export const EDITORIAL_DIMENSIONS = [
@@ -9,16 +10,32 @@ export const EDITORIAL_DIMENSIONS = [
   'psychological_development', 'emotional_specificity', 'cumulative_structure',
   'plain_language', 'nonrepetition', 'grounded_possibility',
 ] as const;
-export const PORTRAIT_FACETS = ['job','expectation','feared_outcome','cost','felt_experience','longing','release_condition','self_relationship'] as const;
 const row = (v:unknown):Row => v && typeof v==='object'&&!Array.isArray(v)? v as Row : {};
 const rows = (v:unknown):Row[] => Array.isArray(v)?v.map(row):[];
 const ids = (v:unknown):string[] => Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):[];
 const issue = (code:string,path:string,message:string):PortraitIssue => ({code,path,message});
 const normalize = (v:unknown):string => String(v??'').replace(/\s+/gu,' ').trim();
 export const isNarratable = (u:Row):boolean => u.delivery!=='guardrail';
+/** Select the article, not the entire analytical inventory. Core material remains
+ * compulsory; supporting material is selected explicitly without an article outline. */
+export function selectedNarrativeUnits(form:Row):Row[] {
+  const selected=new Set([...ids(form.selected_unit_ids),...rows(form.units).filter(u=>u.importance==='core').map(u=>u.id)]);
+  return rows(form.units).filter(u=>isNarratable(u)&&selected.has(u.id));
+}
 
-/** Narrow mechanical bans on role-as-label and technical compound labels.
- * Whether a short name is humane, memorable and accurate is reviewed semantically.
+/** Judge selection against the complete source; no repeated inventory declaration. */
+export function selectionReviewIssues(review:Row,_form:Row):PortraitIssue[]{
+  if(review.verdict==='invalid_input')return [];
+  const out:PortraitIssue[]=[],a=row(review.selection_assessment);
+  if(!['adequate','revise'].includes(a.status)||!normalize(a.rationale))out.push(issue('selection_judgment','$.selection_assessment','Judge selection and explain material omissions against the whole source.'));
+  const omissions=rows(review.issues).filter(i=>['material_omission','unrepresented_claim'].includes(i.category)&&i.repair_owner==='formulation'&&i.material_state==='missing_from_writer_view'&&ids(i.evidence_ids).length&&normalize(i.reason)&&normalize(i.requested_change));
+  if(a.status==='revise'&&(!omissions.length||review.verdict!=='revise'||row(row(review.quality_assessment).semantic_completeness).status!=='revise'))out.push(issue('selection_revision_basis','$.selection_assessment','A material selection failure needs an evidence-linked upstream omission and completeness revision.'));
+  if(a.status==='adequate'&&omissions.length)out.push(issue('selection_revision_basis','$.selection_assessment','An unresolved omission from the writer view cannot coexist with adequate selection.'));
+  return out;
+}
+
+/** Possible jargon is an inspection cue, never a naming eligibility test.
+ * A creative or technical-sounding label may be clear in its actual context.
  */
 export function technicalPartLabel(label:string):boolean {
   const s=normalize(label).replace(/^the\s+/iu,'');
@@ -26,50 +43,29 @@ export function technicalPartLabel(label:string):boolean {
     || /\b(?:low[- ]input|overload[- ]vulnerable|relational caution|vulnerable part)\b/iu.test(s);
 }
 
-export function portraitFormulationIssues(form:Row):PortraitIssue[] {
+export function portraitFormulationIssues(form:Row):PortraitIssue[]{
   const out:PortraitIssue[]=[];
-  if(form.formulation_contract!=='PWRP-FORMULATION-3')out.push(issue('portrait_contract','$.formulation_contract','This runtime requires a freshly bound version-3 formulation with explicit examination coverage.'));
+  if(form.formulation_contract!=='PWRP-FORMULATION-7')out.push(issue('portrait_contract','$.formulation_contract','Use the current source-bound meaning and selection contract.'));
   const units=new Map(rows(form.units).map(u=>[u.id,u]));
-  const entities=new Map(rows(form.name_registry).map(n=>[n.name_id,n]));
   for(const [i,u] of rows(form.units).entries()){
     if(!['develop','embed','guardrail'].includes(u.delivery))out.push(issue('unit_delivery',`$.units[${i}].delivery`,'Choose development, embedded context, or a guardrail.'));
-    if(u.delivery==='guardrail'&&u.importance==='core')out.push(issue('guardrail_not_topic',`$.units[${i}]`,'A private limit cannot be a compulsory topic. Express any substantive core meaning separately.'));
+    if(u.delivery==='guardrail'&&u.importance==='core')out.push(issue('guardrail_not_topic',`$.units[${i}]`,'A private limit cannot be a compulsory topic. Express substantive meaning separately.'));
   }
-  const center=ids(form.organizing_unit_ids).map(id=>units.get(id)).filter(Boolean) as Row[];
-  if(!center.some(u=>u.delivery==='develop'&&!['context','contrast'].includes(u.kind)))out.push(issue('portrait_center','$.organizing_unit_ids','Organize around a substantive lived tension, not only distinctions or context.'));
-  const previouslyDeveloped=new Set<string>();
-  for(const [i,step] of rows(form.development_order).entries()){
-    for(const id of [...ids(step.unit_ids),...ids(step.reframes_unit_ids)])if(!units.has(id))out.push(issue('development_reference',`$.development_order[${i}]`,'Development references must resolve to current meanings.'));
-    for(const id of ids(step.reframes_unit_ids))if(units.has(id)&&!previouslyDeveloped.has(id))out.push(issue('development_order_reference',`$.development_order[${i}].reframes_unit_ids`,'Reframe a meaning developed in an earlier step, not a future or simultaneous topic.'));
-    if(ids(step.unit_ids).length&&!ids(step.unit_ids).some(id=>{const u=units.get(id);return u&&isNarratable(u);}))out.push(issue('guardrail_section',`$.development_order[${i}]`,'Do not plan a section solely to explain classification boundaries.'));
-    for(const id of ids(step.unit_ids))previouslyDeveloped.add(id);
-  }
-  const seen=new Set<string>();
-  for(const [i,p] of rows(form.portraits).entries()){
-    const path=`$.portraits[${i}]`, entity=entities.get(p.entity_id);
-    if(!entity||entity.entity_kind!=='ifs_part'||seen.has(p.entity_id))out.push(issue('portrait_entity',path,'Portraits identify distinct retained IFS parts, not generic pattern groupings.'));
-    seen.add(p.entity_id);
-    for(const facet of PORTRAIT_FACETS)for(const id of ids(p[`${facet}_unit_ids`])){
-      const u=units.get(id);
-      if(!u||!isNarratable(u)||!ids(u.entity_ids).includes(p.entity_id))out.push(issue('portrait_facet_reference',`${path}.${facet}_unit_ids`,'A facet must reference a narratable meaning about this part.'));
-      if(u&&facet==='self_relationship'&&u.kind!=='possibility')out.push(issue('portrait_possibility',`${path}.${facet}_unit_ids`,'A different relationship to a part is a possibility, not a measured achievement.'));
-    }
-    if(entity&&['manager','firefighter','protective_part'].includes(entity.role)&&!ids(p.job_unit_ids).length)out.push(issue('portrait_job',path,'A named protector needs a developed protective job.'));
-    if(entity?.role==='exile'&&!ids(p.felt_experience_unit_ids).some(id=>{
-      const u=units.get(id);return u&&u.delivery==='develop'&&u.importance==='core'&&['need','burden','pattern'].includes(u.kind);
-    }))out.push(issue('exile_emotional_portrait',path,'An earned Exile needs a core developed experience, not only a role definition or a generic affect.'));
-  }
-  // These requirements apply to IFS authoring, not to synthesis silently renaming inherited identities.
-  if(form.report_type==='IFS')for(const n of entities.values()){
-    if(n.entity_kind==='ifs_part'&&!seen.has(n.name_id))out.push(issue('missing_part_portrait','$.portraits','Each named IFS part needs its unit-linked portrait.'));
-    if(technicalPartLabel(n.name))out.push(issue('technical_part_name','$.name_registry','Use a familiar working name; keep the theoretical role in role.'));
+  for(const id of ids(form.selected_unit_ids))if(!units.has(id)||!isNarratable(units.get(id)!))out.push(issue('selection_reference','$.selected_unit_ids','Select a current narratable meaning, not a private constraint.'));
+  const tensionIds=new Set<string>();
+  for(const [i,t] of rows(form.central_tensions).entries()){
+    const path=`$.central_tensions[${i}]`;
+    if(!t.id||tensionIds.has(t.id))out.push(issue('central_tension_identity',path,'Use distinct tension IDs.'));
+    tensionIds.add(t.id);
+    if(!normalize(t.statement)||!ids(t.unit_ids).length)out.push(issue('central_tension_meaning',path,'State the supported connection and its meanings.'));
+    for(const id of ids(t.unit_ids))if(!units.has(id)||!isNarratable(units.get(id)!))out.push(issue('central_tension_reference',path,'Use current narrator-visible meanings.'));
   }
   return out;
 }
 
 export interface EditorialSignal { code:string; dimension:typeof EDITORIAL_DIMENSIONS[number]; section_id:string; quote:string }
-/** Known, high-specificity regressions. No general ban on contrasts, negative
- * sentences, long words or conditional language; substantive differences matter.
+/** Inspection cues, not automatic editorial failures. Context and the effect
+ * on the reader determine whether a detected passage warrants revision.
  */
 export function editorialSignals(draft:Row):EditorialSignal[]{
   const signals:EditorialSignal[]=[], sections=rows(draft.sections);
@@ -84,6 +80,9 @@ export function editorialSignals(draft:Row):EditorialSignal[]{
     ['opaque_affect',/[^.!?\n]*(?:associated affect|hard-to-bear affect|protected from internal contact)[^.!?\n]*[.!?]?/iu],
     ['classification_defense',/[^.!?\n]*(?:grouping them all|neither should be collapsed|does not give the self-criticism|the relief aim belongs to the explanation|do not reduce to one all-purpose)[^.!?\n]*[.!?]?/iu],
     ['opaque_position',/[^.!?\n]*changes the function of explanation with your position[^.!?\n]*[.!?]?/iu],
+    ['evidence_defense_wording',/[^.!?\n]*(?:the evidence (?:does not|doesn't|cannot)|not enough evidence|not (?:established|determined)|your (?:responses|answers) suggest)[^.!?\n]*[.!?]?/iu],
+    ['assessment_wording',/[^.!?\n]*\byou (?:selected|reported|chose|recalled|described|answered)\b[^.!?\n]*[.!?]?/iu],
+    ['biography_requires_source_review',/[^.!?\n]*(?:as a child|growing up|your childhood|your parents taught|you learned long ago)[^.!?\n]*[.!?]?/iu],
   ];
   const seen=new Map<string,{section:Row;text:string}>();
   for(const s of sections){
@@ -101,47 +100,48 @@ export function editorialSignals(draft:Row):EditorialSignal[]{
   return signals;
 }
 
-/** A pass needs a concrete, exact prose anchor. Failures cannot be averaged away.
- * This binds judgments to this text; it still does not prove a judge is correct.
+/** Bind editorial vetoes to blocking issues and an explained substantial impact.
+ * Pass means adequate for delivery; advice and inspection cues cannot veto it.
+ * Presence and linkage do not establish that a claimed reader impact is true.
  */
 export function editorialReviewIssues(review:Row,draft:Row):PortraitIssue[]{
   if(review.verdict==='invalid_input')return []; // source failures are not a literary judgment
   const out:PortraitIssue[]=[], assessment=row(review.editorial_assessment);
-  const sections=rows(draft.sections), sectionMap=new Map(sections.map(s=>[s.id,s]));
   let hasFailure=false, requiresFormulation=false;
-  for(const dimension of EDITORIAL_DIMENSIONS){
-    const a=row(assessment[dimension]), path=`$.editorial_assessment.${dimension}`;
-    if(!['pass','revise','not_applicable'].includes(a.status)||!normalize(a.rationale)){
-      out.push(issue('editorial_judgment_required',path,'Each editorial dimension needs an explicit anchored judgment.'));continue;
+  for(const [dimension,value] of Object.entries(assessment)){
+    const a=row(value), path=`$.editorial_assessment.${dimension}`;
+    if(!EDITORIAL_DIMENSIONS.includes(dimension as typeof EDITORIAL_DIMENSIONS[number])){
+      out.push(issue('editorial_dimension',path,'Unknown editorial dimension.'));continue;
+    }
+    if(!['pass','revise','not_applicable'].includes(a.status)){
+      out.push(issue('editorial_judgment_required',path,'Use an explicit editorial judgment.'));continue;
     }
     const anchors=rows(a.anchors);
-    for(const anchor of anchors){
-      const s=sectionMap.get(anchor.section_id),q=normalize(anchor.quote);
-      if(!s||q.length<8||!normalize(`${s.heading}\n${s.text}`).includes(q))out.push(issue('editorial_anchor',path,'Quote an exact, substantive passage in the indicated current section.'));
-    }
+    for(const anchor of anchors)if(!resolveDraftAnchor(draft,anchor))out.push(issue('editorial_anchor',path,'Use a location from the current draft.'));
     if(a.status==='pass'){
-      if(!anchors.length)out.push(issue('editorial_anchor_required',path,'A positive judgment must identify the passage that earns it.'));
-      if(a.repair_owner!=='none')out.push(issue('editorial_owner',path,'Passing judgments have no repair owner.'));
-      if(dimension==='recognizable_opening'&&!anchors.some(a=>a.section_id===sections[0]?.id))out.push(issue('editorial_opening_anchor',path,'Assess the opening, not a stronger passage later.'));
-      if(dimension==='cumulative_structure'&&sections.length>1&&new Set(anchors.map(a=>a.section_id)).size<2)out.push(issue('editorial_progression_anchor',path,'Show how an earlier and later section develop understanding.'));
+      // Passing observations may be concise; the overall review still judges prose.
     }else if(a.status==='revise'){
       hasFailure=true;
+      if(!normalize(a.rationale))out.push(issue('editorial_judgment_required',path,'Explain the substantial editorial defect.'));
       if(!['formulation','narrative'].includes(a.repair_owner))out.push(issue('editorial_owner',path,'An editorial failure needs a stage-specific repair owner.'));
       if(a.repair_owner==='formulation')requiresFormulation=true;
-      // Missing material can be located by an issue rather than a nonexistent quotation.
-      if(!anchors.length&&!rows(review.issues).some(i=>ids(i.section_ids).length||ids(i.evidence_ids).length))out.push(issue('editorial_failure_location',path,'Locate a deficient passage or the source-supported omission.'));
-    }else{
-      if(!['human_names','emotional_specificity','grounded_possibility'].includes(dimension))out.push(issue('editorial_na',path,'This editorial dimension always applies to a report.'));
-      if(dimension==='human_names'&&rows(draft.name_registry).length)out.push(issue('editorial_na',path,'Names exist and must be evaluated.'));
-      if(dimension==='emotional_specificity'&&rows(draft.name_registry).some(n=>['exile','vulnerable_part'].includes(n.role)))out.push(issue('editorial_na',path,'A named vulnerable part or Exile requires emotional development.'));
-      if(a.repair_owner!=='none')out.push(issue('editorial_owner',path,'Not-applicable judgments have no repair owner.'));
+      const linked=rows(review.issues).filter(i=>ids(i.editorial_dimensions).includes(dimension)&&normalize(i.reader_impact));
+      if(!linked.length)out.push(issue('editorial_blocking_basis',path,'An editorial veto needs a linked blocking issue explaining a substantial effect on the reader. Optional improvements belong in editorial_advice.'));
+      for(const i of linked){
+        const omission=['material_omission','unrepresented_claim'].includes(i.category)&&ids(i.evidence_ids).length&&normalize(i.reason);
+        if(!anchors.some(a=>ids(i.section_ids).includes(resolveDraftAnchor(draft,a)?.section_id??''))&&!omission)out.push(issue('editorial_failure_location',path,'Locate each linked defect with an exact anchor in its affected sections, or locate a genuine omission in current evidence.'));
+      }
     }
   }
-  for(const signal of editorialSignals(draft)){
-    if(row(assessment[signal.dimension]).status!=='revise')out.push(issue('unresolved_editorial_signal',`$.editorial_assessment.${signal.dimension}`,`Known regression ${signal.code} requires revision, not an adequacy declaration.`));
-    if(signal.code==='technical_part_name')requiresFormulation=true;
+  for(const [i,r] of rows(review.issues).entries()){
+    const path=`$.issues[${i}]`, dimensions=ids(r.editorial_dimensions);
+    if(!Array.isArray(r.editorial_dimensions)||dimensions.length!==r.editorial_dimensions.length||new Set(dimensions).size!==dimensions.length)out.push(issue('editorial_issue_dimensions',path,'Declare distinct editorial dimensions, or an empty array for a purely grounding issue.'));
+    if(r.category==='voice'&&!dimensions.length)out.push(issue('editorial_voice_basis',path,'A voice objection can block only through a qualified editorial dimension.'));
+    if(dimensions.length&&!normalize(r.reader_impact))out.push(issue('editorial_reader_impact',path,'Explain the substantial misunderstanding, obstruction or loss of supported meaning caused by this defect.'));
+    for(const dimension of dimensions)if(!EDITORIAL_DIMENSIONS.includes(dimension as typeof EDITORIAL_DIMENSIONS[number])||row(assessment[dimension]).status!=='revise')out.push(issue('editorial_issue_dimensions',path,'Each blocking editorial dimension must exist and be marked revise.'));
   }
   if(hasFailure&&(review.verdict!=='revise'||row(row(review.quality_assessment).narrative_quality).status!=='revise'))out.push(issue('editorial_verdict','$.verdict','Any failed editorial dimension requires revision and a deficient narrative-quality judgment.'));
+  if(!hasFailure&&row(row(review.quality_assessment).narrative_quality).status==='revise')out.push(issue('editorial_quality_basis','$.quality_assessment.narrative_quality','Narrative quality cannot bypass the qualified editorial-veto threshold.'));
   if(requiresFormulation&&review.revision_target!=='formulation')out.push(issue('editorial_route','$.revision_target','Changed names or meanings require formulation repair, not a synonym in prose.'));
   return out;
 }

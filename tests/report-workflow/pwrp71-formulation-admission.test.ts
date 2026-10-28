@@ -66,12 +66,13 @@ test("fixed Luna Max candidate admits all current formulation-first stages throu
   await withStore(async (store) => {
     const { transport, requests } = harness(store);
     const stages = [
-      ["initial", "patternwork_ifs_pwrp71_formulation_3"],
-      ["repair", "patternwork_ifs_pwrp71_formulation_3"],
-      ["initial", "patternwork_ifs_pwrp71_narrative_2"],
-      ["repair", "patternwork_ifs_pwrp71_narrative_2"],
-      ["review", "patternwork_ifs_pwrp71_review_candidate_5"],
-      ["review_after_repair", "patternwork_ifs_pwrp71_review_candidate_5"],
+      ["initial", "patternwork_ifs_pwrp71_formulation_6"],
+      ["repair", "patternwork_ifs_pwrp71_formulation_6"],
+      ["initial", "patternwork_ifs_pwrp71_narrative_3"],
+      ["repair", "patternwork_ifs_pwrp71_narrative_3"],
+      ["review", "patternwork_ifs_pwrp71_review_candidate_8"],
+      ["review_after_repair", "patternwork_ifs_pwrp71_review_candidate_8"],
+      ["review_retry", "patternwork_ifs_pwrp71_review_candidate_8"],
     ];
     for (const [index, [phase, schema]] of stages.entries()) await transport.generate(requestFor(phase, schema, index + 1));
     assert.equal(requests.length, stages.length);
@@ -91,7 +92,7 @@ test("fixed Luna Max candidate admits all current formulation-first stages throu
 test("candidate stage admission rejects retired schemas/phases and altered model or run pins before dispatch", async () => {
   await withStore(async (store) => {
     const { transport, requests } = harness(store);
-    const current = requestFor("initial", "patternwork_ifs_pwrp71_formulation_3", 1);
+    const current = requestFor("initial", "patternwork_ifs_pwrp71_formulation_6", 1);
     const invalid: OpenRouterGenerationRequest[] = [
       { ...current, schemaName: "patternwork_ifs_pwrp71_candidate_1" },
       { ...current, schemaName: "patternwork_ifs_pwrp71_formulation_1" },
@@ -99,10 +100,13 @@ test("candidate stage admission rejects retired schemas/phases and altered model
       { ...current, schemaName: "patternwork_ifs_pwrp71_narrative_1" },
       requestFor("review", "patternwork_ifs_pwrp71_review_candidate_4", 1),
       requestFor("review", "patternwork_ifs_pwrp71_review_candidate_3", 1),
-      requestFor("review", "patternwork_ifs_pwrp71_formulation_3", 1),
-      requestFor("initial", "patternwork_ifs_pwrp71_review_candidate_5", 1),
+      requestFor("review", "patternwork_ifs_pwrp71_formulation_6", 1),
+      requestFor("initial", "patternwork_ifs_pwrp71_review_candidate_8", 1),
       requestFor("review_retry", "patternwork_ifs_pwrp71_review_candidate_5", 1),
-      requestFor("escalation", "patternwork_ifs_pwrp71_formulation_3", 1),
+      requestFor("initial", "patternwork_ifs_pwrp71_formulation_3", 1),
+      requestFor("initial", "patternwork_ifs_pwrp71_formulation_4", 1),
+      requestFor("initial", "patternwork_ifs_pwrp71_narrative_2", 1),
+      requestFor("escalation", "patternwork_ifs_pwrp71_formulation_6", 1),
       { ...current, model: "openai/other-model" },
       { ...current, reasoningEffort: "high" },
       { ...current, maxOutputTokens: 64_000 },
@@ -118,7 +122,7 @@ test("candidate stage admission rejects retired schemas/phases and altered model
 test("saving a formulation records private provenance hashes without a false repair decision", async () => {
   await withStore(async (store) => {
     const { transport } = harness(store);
-    const request = requestFor("initial", "patternwork_ifs_pwrp71_formulation_3", 1);
+    const request = requestFor("initial", "patternwork_ifs_pwrp71_formulation_6", 1);
     await transport.generate(request);
     const formulationSha256 = "c".repeat(64), analysisSha256 = "d".repeat(64);
     await store.recordGenerationEvent({ type: "formulation_saved", attemptId: request.idempotencyKey,
@@ -132,14 +136,14 @@ test("saving a formulation records private provenance hashes without a false rep
 test("formulation-first candidate cannot bypass per-call or aggregate budget admission", async () => {
   await withStore(async (store) => {
     const { transport, requests } = harness(store, 100_000);
-    await assert.rejects(transport.generate(requestFor("initial", "patternwork_ifs_pwrp71_formulation_3", 1)), /Per-call ceiling blocked/u);
+    await assert.rejects(transport.generate(requestFor("initial", "patternwork_ifs_pwrp71_formulation_6", 1)), /Per-call ceiling blocked/u);
     assert.equal(requests.length, 0);
     assert.deepEqual(await store.list(), []);
   });
   await withStore(async (store) => {
     const { transport, requests } = harness(store, 500_000, 200_000, 100_000);
-    await transport.generate(requestFor("initial", "patternwork_ifs_pwrp71_formulation_3", 1));
-    await assert.rejects(transport.generate(requestFor("initial", "patternwork_ifs_pwrp71_narrative_2", 2)), /aggregate budget blocked/u);
+    await transport.generate(requestFor("initial", "patternwork_ifs_pwrp71_formulation_6", 1));
+    await assert.rejects(transport.generate(requestFor("initial", "patternwork_ifs_pwrp71_narrative_3", 2)), /aggregate budget blocked/u);
     assert.equal(requests.length, 1);
     assert.equal((await store.list()).length, 1);
   });

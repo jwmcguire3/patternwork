@@ -27,7 +27,7 @@
       ]
     },
     "formulation_contract": {
-      "const": "PWRP-FORMULATION-3"
+      "const": "PWRP-FORMULATION-7"
     },
     "claims": {
       "type": "array",
@@ -141,7 +141,8 @@
               "type": "string",
               "minLength": 1
             },
-            "uniqueItems": true
+            "uniqueItems": true,
+            "description": "Compiler-generated union of direct support, transitive premise support and explicit sequence-edge leaves; not additional independent evidence."
           },
           "counterevidence_ids": {
             "type": "array",
@@ -149,7 +150,8 @@
               "type": "string",
               "minLength": 1
             },
-            "uniqueItems": true
+            "uniqueItems": true,
+            "description": "Compiler-generated union of directly selected and inherited contrary evidence; never silently dropped."
           },
           "sequence_edge_ids": {
             "type": "array",
@@ -369,10 +371,12 @@
           },
           "statement": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Complete, nonredundant personal commitments and earned analytical relationships, retaining consequential concrete experience, felt stakes, wants, functions and interpretation. Keep facts together when their relation is the meaning. Do not precompose explanatory paragraphs with paraphrases and equivalent concluding glosses. Composition may derive implications needing no additional personal premise. This is not a brevity quota; statement and applicability together supply full meaning without private claim expansion."
           },
           "applicability": {
-            "type": "string"
+            "type": "string",
+            "description": "Actual governing circumstances, referent, timing and prospective status not already carried by the statement; may be empty when the statement is complete. The two fields jointly retain every material condition, felt restriction, expectation, lived uncertainty, adverse outcome and capacity limit. Warnings about absent proof or unsupported alternatives remain private."
           },
           "claim_ids": {
             "type": "array",
@@ -392,6 +396,7 @@
             "uniqueItems": true
           },
           "importance": {
+            "description": "Analytical consequence of omission: core meaning changes the portrait if omitted; supporting meaning may still require sustained development. Used for selection, not projected to composition as a passage requirement.",
             "enum": [
               "core",
               "supporting"
@@ -403,7 +408,7 @@
               "embed",
               "guardrail"
             ],
-            "description": "develop: an insight to explain; embed: consequential context woven into it; guardrail: a private-to-narrator limit, not a required topic or citable narrative unit."
+            "description": "Internal analytical classification: develop marks explanatory substance; embed marks context or supporting meaning; guardrail marks a private inference restriction. Treatment labels and guardrail text are not projected to composition. Selected substantive meanings retain their full detail and may share passages; important supporting meaning can need sustained development. Actual adverse or unchanged outcomes remain narratable."
           }
         },
         "required": [
@@ -415,49 +420,6 @@
           "entity_ids",
           "importance",
           "delivery"
-        ]
-      }
-    },
-    "organizing_unit_ids": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      },
-      "uniqueItems": true
-    },
-    "development_order": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "purpose": {
-            "type": "string",
-            "minLength": 1
-          },
-          "unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true,
-            "minItems": 1
-          },
-          "reframes_unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
-          }
-        },
-        "required": [
-          "purpose",
-          "unit_ids",
-          "reframes_unit_ids"
         ]
       }
     },
@@ -485,18 +447,9 @@
               "null"
             ]
           },
-          "examined_claim_ids": {
-            "type": "array",
-            "description": "Settled claims explicitly considered by this assessment, including prospective references to an already examined vulnerability. Every settled IFS vulnerability-tagged claim must be listed in at least one assessment. Coverage does not supply a present affect, exclusion, protective-relationship or earned-Exile warrant, and does not propagate through dependencies.",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
-          },
           "affect_claim_ids": {
             "type": "array",
-            "description": "Present affect or need warrants; every ID must also be explicitly examined. Examination membership alone is not an affect warrant.",
+            "description": "Present affect or need warrants; these do not by themselves establish internal exclusion or a protective relationship.",
             "items": {
               "type": "string",
               "minLength": 1
@@ -505,7 +458,7 @@
           },
           "exclusion_claim_ids": {
             "type": "array",
-            "description": "Present internal-exclusion warrants; every ID must also be explicitly examined. A prospective Self relationship is not present internal exclusion.",
+            "description": "Present internal-exclusion warrants; prospective Self relationships do not establish present exclusion.",
             "items": {
               "type": "string",
               "minLength": 1
@@ -522,7 +475,7 @@
           },
           "relationship_claim_ids": {
             "type": "array",
-            "description": "Present protective-relationship warrants; every ID must also be explicitly examined. Prospective Self relationships belong in examined_claim_ids and do not supply these warrants.",
+            "description": "Present protective-relationship warrants; prospective Self relationships do not establish a present protective relationship.",
             "items": {
               "type": "string",
               "minLength": 1
@@ -542,7 +495,6 @@
           "candidate_id",
           "decision",
           "name_id",
-          "examined_claim_ids",
           "affect_claim_ids",
           "exclusion_claim_ids",
           "protector_name_ids",
@@ -582,41 +534,6 @@
         ]
       }
     },
-    "coverage": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "observation_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true,
-            "minItems": 1
-          },
-          "disposition": {
-            "enum": [
-              "central",
-              "supporting",
-              "context",
-              "not_material"
-            ]
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "observation_ids",
-          "disposition",
-          "reason"
-        ]
-      }
-    },
     "layer_references": {
       "type": "array",
       "items": {
@@ -646,94 +563,46 @@
         ]
       }
     },
-    "portraits": {
+    "central_tensions": {
       "type": "array",
+      "description": "Optional supported analytical relationships orienting composition. Retain any unique substantive connection and its actual premises; do not make this a second required explanatory summary of the referenced units. No master theory, quota or rhetorical authority.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "entity_id": {
+          "id": {
             "type": "string",
             "minLength": 1
           },
-          "job_unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
+          "statement": {
+            "type": "string",
+            "minLength": 1
           },
-          "expectation_unit_ids": {
+          "unit_ids": {
             "type": "array",
             "items": {
               "type": "string",
               "minLength": 1
             },
-            "uniqueItems": true
-          },
-          "feared_outcome_unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
-          },
-          "cost_unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
-          },
-          "felt_experience_unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
-          },
-          "longing_unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
-          },
-          "release_condition_unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
-          },
-          "self_relationship_unit_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "uniqueItems": true
+            "uniqueItems": true,
+            "minItems": 1
           }
         },
         "required": [
-          "entity_id",
-          "job_unit_ids",
-          "expectation_unit_ids",
-          "feared_outcome_unit_ids",
-          "cost_unit_ids",
-          "felt_experience_unit_ids",
-          "longing_unit_ids",
-          "release_condition_unit_ids",
-          "self_relationship_unit_ids"
+          "id",
+          "statement",
+          "unit_ids"
         ]
+      }
+    },
+    "selected_unit_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
       },
-      "description": "One unit-reference portrait per retained IFS part. Empty facets are permitted where not earned; do not fabricate a fear or longing to complete a form. Exiles require developed felt experience, not merely an affect label."
+      "uniqueItems": true,
+      "description": "Explicit additional narrative meanings to include. Core meanings are selected automatically; use this for supporting meanings whose omission would lose important explanatory or emotional context."
     }
   },
   "required": [
@@ -747,13 +616,11 @@
     "name_registry",
     "relationships",
     "units",
-    "organizing_unit_ids",
-    "development_order",
     "exile_assessments",
     "alternatives",
-    "coverage",
     "layer_references",
-    "portraits"
+    "central_tensions",
+    "selected_unit_ids"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Private source-bound formulation and narrator-safe meanings",
@@ -794,5 +661,6 @@
         "scope_limit"
       ]
     }
-  }
+  },
+  "description": "Canonical compiled formulation. The provider authoring schema is projected in code; generated evidence closure and incidence lists are never model tasks."
 }

@@ -1,12 +1,14 @@
+import {presentationArtifactRules} from '../pwrp71-formulation-integration.ts';
+import type {PresentationEnvelope} from '../pwrp71-presentation.ts';
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename } from "node:fs/promises";
 import path from "node:path";
-import type { ReportType } from "../../../question-engine/types.ts";
+import type { JsonObject, ReportType } from "../../../question-engine/types.ts";
 import { loadPwqe51SourcePackage, PWQE51_RELEASE_IDENTITY } from "../../../question-engine/pwqe51-source.ts";
 import { sha256Canonical, sha256Text } from "../../../report-contracts/delivery-validator.ts";
 import { QUALIFICATION_MODEL_ORDER } from "../../openrouter/policy.ts";
 import { validatePwrp71ReportDraft, type Pwrp71ReportArtifact } from "../pwrp71-validation.ts";
-import { artifactFormulationIssues, attachFormulation, type FormulationEnvelope } from "../pwrp71-formulation-core.ts";
+import { analystSource, artifactFormulationIssues, attachFormulation, type FormulationEnvelope } from "../pwrp71-formulation-core.ts";
 import { validatePwrp71Review } from "../pwrp71-review.ts";
 import { assertPwrp71ReportActivationReady, PWRP71_SEMANTIC_CASE_SET_SHA256, type ReviewedPwrp71QualificationManifest } from "../pwrp71-readiness.ts";
 import { loadPwrp71SourcePackage, type Pwrp71SourcePackage } from "../pwrp71-source.ts";
@@ -340,7 +342,7 @@ async function inspectOutputs(input: {
   const issues: string[] = [];
   const artifacts = new Map<string, Pwrp71ReportArtifact>();
   const resultKeys = new Set<string>();
-  for (const result of input.run.results) {
+  for (const result of [...input.run.results].sort((a,b)=>Number(a.reportType==='SYNTHESIS')-Number(b.reportType==='SYNTHESIS'))) {
     const key = `${result.profileId}:${result.reportType}`;
     if (resultKeys.has(key)) issues.push(`${key} appears more than once in the run results.`);
     resultKeys.add(key);
@@ -374,9 +376,12 @@ async function inspectOutputs(input: {
         packet: packet.packet,
         source: input.source,
       });
-      const formulationIssues = artifactFormulationIssues(artifact);
+      const acceptedLayers=Object.fromEntries(['IFS','PV','ATT'].flatMap(type=>{
+        const layer=artifacts.get(`${result.profileId}:${type}`);return layer?[[type,layer.draft]]:[];
+      })) as Record<string,JsonObject>;
+      const formulationIssues = artifactFormulationIssues(artifact,analystSource({...packet.packet,accepted_layers:acceptedLayers}),presentationArtifactRules(input.source,packet.packet,result.reportType));
       const regeneratedArtifact = regenerated.ok && formulationIssues.length === 0
-        ? attachFormulation(regenerated.value, artifact.formulation as unknown as FormulationEnvelope)
+        ? attachFormulation(regenerated.value, artifact.formulation as unknown as FormulationEnvelope,artifact.presentation as unknown as PresentationEnvelope)
         : undefined;
       if (!regenerated.ok || formulationIssues.length > 0 || !regeneratedArtifact
         || sha256Canonical(regeneratedArtifact) !== sha256Canonical(artifact)) {
@@ -385,7 +390,7 @@ async function inspectOutputs(input: {
       }
       const acceptedReceipts = (result.reviewerReceipts ?? []).filter((receipt) => isRecord(receipt) && receipt.verdict === "accept" && isRecord(receipt.review));
       const verifiedReceipt = acceptedReceipts.some((receipt) => {
-        const checked = validatePwrp71Review({ value: receipt.review, artifact, packet: packet.packet, source: input.source });
+        const checked = validatePwrp71Review({ value: receipt.review, artifact, packet: packet.packet, source: input.source,acceptedLayers });
         return checked.ok && checked.value.verdict === "accept" && sha256Canonical(checked.value) === sha256Canonical(receipt);
       });
       if (!verifiedReceipt) {

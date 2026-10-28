@@ -4,6 +4,7 @@ import { PWRP71_REFERENCE_SCHEMA_VERSION } from "../../lib/server/reports/pwrp71
 import { readFile, mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildProviderDiagnostics } from "./diagnostics.ts";
 import { loadPwqe51SourcePackage } from "../../lib/question-engine/pwqe51-source.ts";
 import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 import { OpenRouterClient } from "../../lib/server/openrouter/client.ts";
@@ -18,6 +19,7 @@ import { loadPrivacyIdentityContext } from "./privacy-identities.ts";
 import { PWRP71_INPUT_GUIDANCE_VERSION, PWRP71_REPAIR_STRATEGY_VERSION, PWRP71_GENERATION_REPAIR_VERSION, PWRP71_SCOPE_GUIDANCE_VERSION } from "../../lib/server/reports/generator.ts";
 import { recoveryProfileBinding } from "./recovery-profile.ts";
 import type { ReportType } from "../../lib/question-engine/types.ts";
+import type { QualificationAttemptRecord } from "../../lib/server/reports/qualification/attempt-store.ts";
 
 const HELP=`Patternwork reporting development
 
@@ -95,8 +97,21 @@ async function main() {
  if(mode==="inspect") {
   if(!string("run")) throw new Error("Inspect requires --run <directory>.");
   const directory=path.resolve(string("run")!);
-  console.log(await readFile(path.join(directory,"summary.json"),"utf8"));
-  console.log("Files:",await readdir(directory));return;
+  const fsCode=(error:unknown)=>error&&typeof error==="object"&&"code" in error?String((error as {code:unknown}).code):undefined;
+  let summary:unknown;
+  try {summary=JSON.parse(await readFile(path.join(directory,"summary.json"),"utf8"));}
+  catch(error) {summary={status:"summary_unavailable",reason:fsCode(error)==="ENOENT"?"summary_missing":error instanceof SyntaxError?"summary_invalid_json":"summary_unreadable"};}
+  let diagnostics:unknown;
+  // Project the authoritative journal rather than echoing an arbitrary saved diagnostic object.
+   try {
+    const journal=JSON.parse(await readFile(path.join(directory,"provider","attempts.json"),"utf8")) as {schemaVersion?:unknown;attempts?:unknown};
+    const attempts=journal.attempts as unknown[];
+    if(journal.schemaVersion!==1||!Array.isArray(attempts)||attempts.some(attempt=>!attempt||typeof attempt!=="object"||typeof (attempt as QualificationAttemptRecord).attemptId!=="string"||typeof (attempt as QualificationAttemptRecord).status!=="string"||!((attempt as QualificationAttemptRecord).request&&typeof (attempt as QualificationAttemptRecord).request==="object"))) diagnostics={status:"diagnostic_unavailable",reason:"journal_invalid_shape"};
+    else diagnostics=buildProviderDiagnostics(attempts as QualificationAttemptRecord[]);
+   } catch(journalError) {
+    diagnostics={status:"diagnostic_unavailable",reason:fsCode(journalError)==="ENOENT"?"journal_missing":journalError instanceof SyntaxError?"journal_invalid_json":"journal_unreadable"};
+   }
+  console.log(JSON.stringify({summary,providerDiagnostics:diagnostics,files:await readdir(directory)},null,2));return;
  }
  if(mode==="compare") {
   if(!string("left")||!string("right")) throw new Error("Compare requires --left and --right run directories.");
@@ -175,7 +190,7 @@ async function main() {
  const closureBinding=citationClosure?citationClosureBinding(citationClosure):undefined;
  const continuationBinding=continuation?{sourceRunBindingSha256:continuation.sourceRunBindingSha256,sourceDraftSha256:continuation.sourceDraftSha256,sourceReviewSha256:continuation.sourceReviewSha256,sourceDraftAttemptId:continuation.sourceDraftAttemptId,sourceReviewAttemptId:continuation.sourceReviewAttemptId}:undefined;
  const reviewRetryBinding=reviewRetry?{sourceRunBindingSha256:reviewRetry.sourceRunBindingSha256,sourceDraftSha256:reviewRetry.sourceDraftSha256,sourceDraftAttemptId:reviewRetry.sourceDraftAttemptId,sourceReviewAttemptId:reviewRetry.sourceReviewAttemptId,validationIssues:reviewRetry.validationIssues.map(({code,path})=>({code,path}))}:undefined;
- const runHash=contentHash(canonical({...(formulationSeed?{formulationSeedSha256:formulationSeed.content_sha256}:{}),...(recovery??{}),...(flags.has("pdf")?{exportPdfs:true}:{}),...(mode==="generate"?{generationRepairVersion:PWRP71_GENERATION_REPAIR_VERSION,reviewReplacementStructuralRepairLimit:1}:{}),...(candidate!==undefined&&"unsuccessfulResponsePolicy" in candidate?{unsuccessfulResponsePolicy:candidate.unsuccessfulResponsePolicy}:{}),schema:"patternwork-report-dev-run-2",inputGuidanceVersion:PWRP71_INPUT_GUIDANCE_VERSION,questionContextVersion:PWRP71_QUESTION_CONTEXT_VERSION,scopeGuidanceVersion:PWRP71_SCOPE_GUIDANCE_VERSION,referenceSchemaVersion:PWRP71_REFERENCE_SCHEMA_VERSION,...(mode==="continue"?{repairStrategyVersion:PWRP71_REPAIR_STRATEGY_VERSION,structuralRepairLimit:continuationStructuralRepair?1:0}:{}),assessment:assessment.contentSha256,questionSource:source.sourceManifestSha256,reportSource:reportSource.manifestSha256,types,modelPolicy,candidateConfiguration,providerPolicy,billingBasisSha256,mode,aggregateMicros:aggregateMicros??0,perCallMicros:perCallMicros??0,...(continuationBinding?{continuation:continuationBinding}:{}),...(reviewRetryBinding?{reviewRetry:reviewRetryBinding}:{}),...(closureBinding?{citationClosure:closureBinding}:{})}));
+ const runHash=contentHash(canonical({...(formulationSeed?{formulationSeedSha256:formulationSeed.content_sha256}:{}),...(recovery??{}),...(flags.has("pdf")?{exportPdfs:true}:{}),...(mode==="generate"?{generationRepairVersion:PWRP71_GENERATION_REPAIR_VERSION,reviewReplacementStructuralRepairLimit:1}:{}),...(candidate!==undefined&&"unsuccessfulResponsePolicy" in candidate?{unsuccessfulResponsePolicy:candidate.unsuccessfulResponsePolicy}:{}),schema:"patternwork-report-dev-run-2",transportDiagnosticsVersion:"openrouter-stream-progress-reconciliation-v1",inputGuidanceVersion:PWRP71_INPUT_GUIDANCE_VERSION,questionContextVersion:PWRP71_QUESTION_CONTEXT_VERSION,scopeGuidanceVersion:PWRP71_SCOPE_GUIDANCE_VERSION,referenceSchemaVersion:PWRP71_REFERENCE_SCHEMA_VERSION,...(mode==="continue"?{repairStrategyVersion:PWRP71_REPAIR_STRATEGY_VERSION,structuralRepairLimit:continuationStructuralRepair?1:0}:{}),assessment:assessment.contentSha256,questionSource:source.sourceManifestSha256,reportSource:reportSource.manifestSha256,types,modelPolicy,candidateConfiguration,providerPolicy,billingBasisSha256,mode,aggregateMicros:aggregateMicros??0,perCallMicros:perCallMicros??0,...(continuationBinding?{continuation:continuationBinding}:{}),...(reviewRetryBinding?{reviewRetry:reviewRetryBinding}:{}),...(closureBinding?{citationClosure:closureBinding}:{})}));
  const directory=path.join(root,"runs",`${mode}-${runHash.slice(0,24)}`);
  const summary=await runReportBatch({...(formulationSeed?{formulationSeed}:{}),...(flags.has("pdf")?{exportPdfs:true}:{}),assessment,types,questionSource:source,reportSource,directory,mode:mode as "prepare"|"generate"|"continue"|"review-retry"|"review-closure",...(candidate?{candidateId:candidate.id}:{}),...(recovery?{recoveryProfileId,recoverySource}:continuation?{continuation,continuationStructuralRepair}:{}),...(reviewRetry?{reviewRetry}:{}),...(citationClosure?{citationClosure}:{}),...(privacyIdentityContext?{privacyIdentityContext}:{}),aggregateMicros,perCallMicros,...(liveMode?{transport:new OpenRouterClient()}: {})});
  console.log(JSON.stringify(summary,null,2));

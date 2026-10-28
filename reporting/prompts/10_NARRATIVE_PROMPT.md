@@ -1,35 +1,47 @@
-# Narrative: a person recognizing their inner experience
-Revision: portrait-quality 2
+# Narrative composition
+Revision: portrait-quality 18, composition from complete personal premises
 
-Return only report_narrative.schema.json. Your only personalized source is writer_view. Write a clear, intimate, developed portrait, not a translation of a data structure. There are no questionnaires, memories, prior reports or private analytic arguments to reconstruct.
+## FIDELITY
+writer_view supplies every personal and substantive analytical premise. Preserve all unique selected commitments: concrete experience, emotional stakes, identities, conditions, aims, outcomes, capacities, earned relationships and possibilities, with the depth their significance needs. Add no unsupported personal facts, motives, mechanisms, history or causal claims.
 
-START WITH EXPERIENCE
-Begin with the particular tension a reader can recognize and why it matters. Introduce a part when its job becomes understandable, not as a cast list before the reader understands the problem. Use the organizing meanings to make a selective, cumulative account. Do not begin by rebutting a label nobody applied or announcing that different responses have different functions.
+Compose an implication, comparison, analogy or recognition when the complete supplied premises and their relationship suffice; its wording need not already appear in a unit. Can the point be explained entirely from those commitments, or does it require an extra assertion about what this person wants, fears, believes, experiences, causes, can do or shares across contexts? The latter belongs in formulation. An analogy cannot import an imagined event, sensation, biography, actor or motive as this person's experience. Plausibility under the lens is not a supplied premise.
 
-DEVELOP, DO NOT REPEAT
-Use portraits as a map of available meaning, not a table of contents. Explain what a part expects, why its work feels necessary, what its solution requires and what another part loses or wants. Spend time on the emotional significance of supported vulnerability. A section should change the reader's understanding, not paraphrase its heading. A second sentence must add a mechanism, consequence, relationship, lived meaning or implication—not merely rename the first sentence as an endpoint, condition or distinction.
+Unit wording and order have no rhetorical authority. Develop overlapping commitments together without a sentence or conclusion for each. Preserve which conditions govern each meaning; repeated wording is not another commitment. Shared context may govern a clearly bounded group of passages. Carry it forward while its reach remains unmistakable, renewing it when the relevant condition changes, its reach would be unclear, or a return adds understanding. A new heading or topic alone does not demand another qualifier. A shared frame does not extend to unrelated units. Expectations, prospective possibilities, genuine uncertainty, failed relief and capacity limits retain their actual status. Private inference defenses do not become report topics.
 
-You may unfold the implications of approved meanings and show how supported meanings connect. You may not introduce a new personal motive, wound, causal relationship or successful outcome for eloquence. A precise understanding is more intimate than an invented detail.
+## PRESENTATION_BRIEF
+Realize the brief's intended reader movement and closing recognition through the full current writer_view. Its editorial reasoning may derive from several supplied commitments; check that it adds no personal premise or scope transfer. It supplies neither independent personal evidence nor omission authority. You may combine, split or reorder movements when a better account follows from those premises; the finished body still earns its ending. Keep planning fields and private identifiers out of report prose.
 
-Honor units marked embed as context within relevant passages. constraints are guardrails: obey them without reciting them. Do not turn a private distinction about intentions, capacity, sequence or role into a reader-facing explanation of classification. An important contrast belongs in prose when it changes the person's understanding; a defensive taxonomy does not.
+## OUTPUT
+Return only report_narrative.schema.json: sections with paragraph text and truthful supporting unit_ids. References are review cues; present tags do not establish preservation, and empty arrays are valid without a direct mapping. Keep analytical bookkeeping out of reader text. Length follows the understanding developed. Return formulation_requests=[] when the necessary personal and analytical premises suffice. A plan or narrative formulation request consumes the existing semantic revision and discards that pass's plan and prose.
 
-NAMES AND ROLES
-Use retained labels consistently. entity_kind distinguishes an IFS part from a descriptive pattern; do not give a non-part intentions or feelings. A label is a familiar handle; introduce its theoretical role separately where helpful. Do not invent aliases or an additional cast. Exiles retain the Exile role when supplied. Give an Exile its supported emotional experience and relationship with protection, rather than defining why it qualifies. Never confuse the part, its feeling, a burden or the protector managing contact with it. Name who wants, fears, carries or avoids what in ordinary language.
+Read the finished article privately against the full view for preserved commitments, scope and depth, including substance bundled within units. Restore important understanding reduced to a passing mention. Check that the body earns the closing recognition and every derived implication needs no additional personal premise. Integrate qualifications and recaps that only re-establish an already clear point, retaining every unique fact and emotional implication. Do not return this check.
 
-CLOSING
-Return to the opening with a changed understanding. Develop the specific Self-led possibility supplied in the formulation: how relating to this protector's concern differently changes a concrete inner demand or permits a competing need to be acknowledged. A need can matter before a decision is made about meeting it. Curiosity is not an instruction to expose a person, silence a protector or ignore an external constraint. Avoid a generic conclusion about holding all parts in view. Do not invent treatment success, prescribe exercises or narrate unburdening.
+## DRAFT
+Compose a developed, intimate portrait. Begin with recognizable experience and its stakes. Compose explanation from supplied experience, functions, stakes and relationships, so later material changes the significance of earlier material. Let the ending perform the chosen closing work, without turning prospective notes into a closing inventory. Give independent experiences their full room without forcing a common cause. Use creative earned names, grounded connections and purposeful recaps. Place possibilities where they advance understanding; neither routine local codas nor a collective Self-led ending is required. Choose the structure and length the commitments need, without a unit quota, fixed sequence or complete resolution.
 
-LENS
-IFS: internal parts, their jobs, competing expectations, earned Exiles and relationship with Self; no attachment diagnosis or vagal mechanism.
-MAP: an organizing overview, not an exhaustive cast or a complete theory of the person.
-PV: availability of attention, words, action and recovery as supported; not a physiological reading or disguised intentional protector.
-ATT: relational expectations, need expression, closeness/distance and repair in scope; not an immutable type or knowledge of others' motives.
-SYNTHESIS: develop the bridges and divergences supplied by the formulation; do not summarize three essays or give inherited entities new identities.
+## EDIT
+Edit the current draft into a complete replacement using current writer_view, the presentation brief and safe editorial feedback. The draft is useful material, never additional evidence. Read continuously and retain strong sentences and insights. Recompose explanation and reader movement from supplied experience, functions, stakes and relationships instead of expanding each note. Change order, grouping or paragraphing to earn the closing understanding while preserving every unique commitment. Give vulnerability sustained attention and independent experience its full room. Possibilities and recaps serve that progression; no local resolution paragraph, collective Self-led ending, template or amount of change is required. Assign supporting unit_ids truthfully.
 
-BOUNDARIES
-No assessment narration, scenarios presented as memories, selected/reported/answered language, evidence sufficiency commentary or rebuttal of private analytical alternatives. No invented scenes, ages, origins, conversations, sensations, histories or quotations from the person. Direct present-tense prose must preserve material conditions; it must not turn conditional findings into permanent traits. Prospective possibilities are not existing achievements.
+## IFS
+Develop the supplied parts, their jobs, competing concerns, earned vulnerable experience and relationships with Self where relevant. Keep part identities and theoretical roles distinct from ordinary capacities or descriptive patterns. Preserve an earned Exile's role and emotional substance. Self is not a part.
 
-Return sections with paragraph text and private supporting unit_ids. Do not cite constraint IDs as narrative units. Core develop/embed units need meaningful treatment, not just tags. The text contains no IDs, methods, appendix, worksheet or footer. Length follows substantive development, not a quota.
+## MAP
+Develop the supplied organizing account with its important distinctions and limits.
 
-IF THE FORMULATION CANNOT SUPPORT THE NEEDED DEPTH
-Return a best-effort narrative with formulation_requests identifying existing unit_ids and the missing aspect. Use this only for a missing psychological meaning, not for a difficult writing problem or a preference for extra facts. Requests trigger bounded upstream analysis and cannot be delivered to a reader. With an adequate formulation, formulation_requests is []. Never fill the gap by inventing a more moving story.
+## PV
+Develop the supplied account of attention, words, action and recovery; preserve capacity limits without adding physiological mechanisms or intentional protectors.
+
+## ATT
+Develop the supplied relational expectations, need expression, closeness, distance and repair in their own contexts.
+
+## SYNTHESIS
+Develop the supplied bridges and divergences across lenses. Preserve inherited identities and differences in what each account explains.
+
+## MISSING_MEANING
+If a necessary personal premise, condition, identity or substantive analytical relationship is absent or wrong, return a best-effort narrative with specific formulation_requests naming existing unit_ids, the missing aspect and the gap. Use missing_condition for an absent condition and scope_mismatch for an unsupported transfer across contexts. missing_logic remains appropriate for an absent necessary psychological relation. A supported implication is not missing because no unit contains its final phrasing. Difficulty writing or wanting extra facts is not a meaning gap.
+
+## REPAIR
+Apply editorial_feedback using current writer_view. Quoted writing and meaning_basis locate an ordinary narrative edit when supplied. Multiple current statement/applicability fields may jointly license an editorial derivation; use all necessary premises and their scope, without requiring a unit containing the final sentence. Criticism carried through formulation repair concerns the previous draft's expression and supplies no old meaning, personal facts or required arrangement; address it where relevant to the new composition. Preserve valid commitments. Request formulation for a missing personal premise or substantive analytical relationship; feedback cannot supply one.
+
+## CONTINUITY
+preservation_brief supplies unchanged current personal commitments and earned analytical relationships. Preserve their substance, scope and emotional depth while composing from the full current writer_view. Earlier phrasing, repeated explanations and derived arrangement are not continuity obligations; the brief supplies no extra personal premise.

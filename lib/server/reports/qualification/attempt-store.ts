@@ -3,7 +3,7 @@ import { open, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { sha256Canonical } from "../../../report-contracts/delivery-validator.ts";
 import { QUALIFICATION_MODEL_ORDER, REPORT_OUTPUT_TOKEN_LIMIT, reportDevCandidate, type ReportDevCandidateAdmission } from "../../openrouter/policy.ts";
-import { OpenRouterTransportError, type OpenRouterGenerationRequest, type OpenRouterGenerationResult, type OpenRouterRequestProviderPolicy, type OpenRouterTransport, type OpenRouterUsage, type ProviderPrivacyIdentityContext } from "../../openrouter/types.ts";
+import { OpenRouterTransportError, type OpenRouterGenerationRequest, type OpenRouterGenerationResult, type OpenRouterProgress, type OpenRouterProgressObserver, type OpenRouterRequestProviderPolicy, type OpenRouterTransport, type OpenRouterUsage, type ProviderPrivacyIdentityContext } from "../../openrouter/types.ts";
 import { projectOpenRouterStrictSchemaObject } from "../../openrouter/schema-projection.ts";
 import { GPT6_LUNA_QUALIFICATION_PROVIDER_POLICY, reportBillingBasisSha256, reportDevProviderPolicy, maximumQuotedCallCostMicros, validatePositiveMicros } from "../../openrouter/qualification-budget.ts";
 import { buildOpenRouterWirePayload, OPENROUTER_DEFAULT_ENDPOINT } from "../../openrouter/wire.ts";
@@ -46,6 +46,8 @@ export interface QualificationAttemptRecord {
   readonly usageStatus: "reported" | "mock" | "unknown";
   readonly usage?: OpenRouterUsage;
   readonly finishReason?: string;
+  /** Allowlisted transport metadata only; never provider text or reasoning content. */
+  readonly latestProgress?: OpenRouterProgress;
   readonly providerResult?: OpenRouterGenerationResult;
   readonly diagnostic?: {
     readonly kind: string;
@@ -60,6 +62,7 @@ export interface QualificationAttemptRecord {
     readonly providerMetadataKeys?: readonly string[];
     readonly providerHints?: readonly string[];
     readonly retryable?: boolean;
+    readonly progress?: OpenRouterProgress;
     /** Sanitized local transport cause only; raw exception messages and request data are never persisted. */
     readonly causeName?: string;
     readonly causeCode?: string;
@@ -68,6 +71,9 @@ export interface QualificationAttemptRecord {
   readonly validation?: { readonly ok: boolean; readonly issues: readonly { readonly code: string; readonly path: string; readonly message: string }[]; readonly draftSha256?: string };
   readonly reviewReceipt?: Record<string, unknown>;
   readonly formulationReceipt?: { readonly formulationSha256: string; readonly analysisSha256: string };
+  readonly formulationDiagnostics?: readonly Record<string, unknown>[];
+  readonly presentationDiagnostics?: readonly Record<string, unknown>[];
+  readonly presentationReceipt?: { readonly presentationSha256:string; readonly formulationSha256:string; readonly writerViewSha256:string; readonly inputSha256:string; readonly presentationRulesSha256:string };
   readonly repairDecisions?: readonly { readonly reason: "draft_validation" | "review_revise"; readonly issueCount: number }[];
 }
 
@@ -85,6 +91,59 @@ export class QualificationAttemptError extends Error {
 
 function sha256Text(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+export function sanitizeProgress(progress: OpenRouterProgress): OpenRouterProgress {
+  if (!progress || typeof progress !== "object") return {
+    phase: "failed", protocol: "json", elapsedMs: 0, timeoutMs: 0,
+    bytesReceived: 0, framesReceived: 0, contentCharacters: 0, reasoningCharacters: 0,
+  };
+  const safeGenerationId = (value: unknown): string | undefined => typeof value === "string" && /^(?:gen-|chatcmpl-|cmpl-)[A-Za-z0-9_.:-]{1,152}$/u.test(value) ? value : undefined;
+  const safeRequestId = (value: unknown): string | undefined => typeof value === "string" && /^req-[A-Za-z0-9_.:-]{1,156}$/u.test(value) ? value : undefined;
+  const safeModel = (value: unknown): string | undefined => typeof value === "string" && value.length <= 160 && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.:-]+$/u.test(value) ? value : undefined;
+  const finiteInt = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.min(Number.MAX_SAFE_INTEGER, Math.round(value)) : undefined;
+  const phase = (["connecting", "reading", "completed", "failed"] as const).includes(progress.phase) ? progress.phase : "failed";
+  const failurePhase = progress.failurePhase === "connecting" || progress.failurePhase === "reading" ? progress.failurePhase : undefined;
+  const protocol = progress.protocol === "sse" || progress.protocol === "json" ? progress.protocol : "json";
+  const safeFinish = typeof progress.finishReason === "string" && /^[A-Za-z0-9_.-]{1,80}$/u.test(progress.finishReason) ? progress.finishReason : undefined;
+  const reconciliationGenerationId = progress.reconciliation ? safeGenerationId(progress.reconciliation.generationId) : undefined;
+  const reconciliationStatus = progress.reconciliation && (["reported", "unavailable", "lookup_failed"] as const).includes(progress.reconciliation.status) ? progress.reconciliation.status : undefined;
+  const reconciliation = progress.reconciliation && reconciliationGenerationId && reconciliationStatus ? {
+    status: reconciliationStatus,
+    generationId: reconciliationGenerationId,
+    ...(typeof progress.reconciliation.httpStatus === "number" && Number.isSafeInteger(progress.reconciliation.httpStatus) && progress.reconciliation.httpStatus >= 100 && progress.reconciliation.httpStatus <= 599 ? { httpStatus: progress.reconciliation.httpStatus } : {}),
+    ...(safeModel(progress.reconciliation.model) ? { model: safeModel(progress.reconciliation.model) } : {}),
+    ...(typeof progress.reconciliation.cancelled === "boolean" ? { cancelled: progress.reconciliation.cancelled } : {}),
+    ...(finiteInt(progress.reconciliation.generationTimeMs) !== undefined ? { generationTimeMs: finiteInt(progress.reconciliation.generationTimeMs) } : {}),
+    ...(finiteInt(progress.reconciliation.inputTokens) !== undefined ? { inputTokens: finiteInt(progress.reconciliation.inputTokens) } : {}),
+    ...(finiteInt(progress.reconciliation.outputTokens) !== undefined ? { outputTokens: finiteInt(progress.reconciliation.outputTokens) } : {}),
+    ...(finiteInt(progress.reconciliation.reasoningTokens) !== undefined ? { reasoningTokens: finiteInt(progress.reconciliation.reasoningTokens) } : {}),
+    ...(typeof progress.reconciliation.costUsd === "number" && Number.isFinite(progress.reconciliation.costUsd) && progress.reconciliation.costUsd >= 0 ? { costUsd: progress.reconciliation.costUsd } : {}),
+  } : undefined;
+  const elapsedMs = finiteInt(progress.elapsedMs) ?? 0;
+  const lastByteElapsedMs = finiteInt(progress.lastByteElapsedMs);
+  const optionalInt = (value: unknown) => finiteInt(value);
+  return {
+    phase,
+    ...(failurePhase ? { failurePhase } : {}),
+    protocol,
+    elapsedMs,
+    timeoutMs: finiteInt(progress.timeoutMs) ?? 0,
+    ...(optionalInt(progress.headersElapsedMs) !== undefined ? { headersElapsedMs: optionalInt(progress.headersElapsedMs) } : {}),
+    ...(optionalInt(progress.firstByteElapsedMs) !== undefined ? { firstByteElapsedMs: optionalInt(progress.firstByteElapsedMs) } : {}),
+    ...(optionalInt(progress.firstContentElapsedMs) !== undefined ? { firstContentElapsedMs: optionalInt(progress.firstContentElapsedMs) } : {}),
+    ...(optionalInt(progress.firstReasoningElapsedMs) !== undefined ? { firstReasoningElapsedMs: optionalInt(progress.firstReasoningElapsedMs) } : {}),
+    ...(lastByteElapsedMs !== undefined ? { lastByteElapsedMs } : {}),
+    bytesReceived: finiteInt(progress.bytesReceived) ?? 0,
+    framesReceived: finiteInt(progress.framesReceived) ?? 0,
+    contentCharacters: finiteInt(progress.contentCharacters) ?? 0,
+    reasoningCharacters: finiteInt(progress.reasoningCharacters) ?? 0,
+    ...(safeGenerationId(progress.generationId) ? { generationId: safeGenerationId(progress.generationId) } : {}),
+    ...(safeRequestId(progress.requestId) ? { requestId: safeRequestId(progress.requestId) } : {}),
+    ...(typeof progress.httpStatus === "number" && Number.isSafeInteger(progress.httpStatus) && progress.httpStatus >= 100 && progress.httpStatus <= 599 ? { httpStatus: progress.httpStatus } : {}),
+    ...(safeFinish ? { finishReason: safeFinish } : {}),
+    ...(reconciliation ? { reconciliation } : {}),
+  };
 }
 
 function scrub(value: string): string {
@@ -133,12 +192,12 @@ function isReportDevCandidateAdmission(
   if (!request.idempotencyKey.startsWith(prefix)) return false;
   const scopedKey = request.idempotencyKey.slice(prefix.length);
   const [phase, candidateId, ordinal, ...extra] = scopedKey.split(":");
-  if (!["initial", "repair", "review", "review_after_repair"].includes(phase)
+  if (!["initial", "repair", "review", "review_after_repair", "review_retry"].includes(phase)
     || candidateId !== candidate.id || !/^attempt-[1-9][0-9]*$/u.test(ordinal ?? "") || extra.length !== 0) return false;
-  const reviewPhase = phase === "review" || phase === "review_after_repair";
+  const reviewPhase = phase === "review" || phase === "review_after_repair" || phase === "review_retry";
   const expectedSchemaNames = reviewPhase
-    ? ["patternwork_ifs_pwrp71_review_candidate_5"]
-    : ["patternwork_ifs_pwrp71_formulation_3", "patternwork_ifs_pwrp71_narrative_2"];
+    ? ["patternwork_ifs_pwrp71_review_candidate_9"]
+    : ["patternwork_ifs_pwrp71_formulation_7", "patternwork_ifs_pwrp71_presentation_2", "patternwork_ifs_pwrp71_narrative_4"];
   return request.model === candidate.model
     && request.reasoningEffort === candidate.reasoningEffort
     && request.maxOutputTokens === candidate.maxOutputTokens
@@ -271,6 +330,16 @@ export abstract class QualificationAttemptStoreBase {
     });
   }
 
+  async recordProgress(attemptId: string, progress: OpenRouterProgress): Promise<void> {
+    const safe = sanitizeProgress(progress);
+    await this.mutate((attempts) => {
+      const record = attempts.find((attempt) => attempt.attemptId === attemptId);
+      if (!record || record.status !== "started") return { next: attempts, value: undefined };
+      const updated = { ...record, latestProgress: safe };
+      return { next: attempts.map((attempt) => attempt.attemptId === attemptId ? updated : attempt), value: undefined };
+    });
+  }
+
   async markUnknown(attemptId: string, error: unknown, elapsedMs: number, completedAt: Date): Promise<void> {
     await this.mutate((attempts) => {
       const record = attempts.find((attempt) => attempt.attemptId === attemptId);
@@ -288,11 +357,13 @@ export abstract class QualificationAttemptStoreBase {
         ...(error.providerHints === undefined ? {} : { providerHints: error.providerHints }),
         ...safeTransportCause(error),
         retryable: error.retryable,
+        ...(error.progress ? { progress: sanitizeProgress(error.progress) } : {}),
       } : { kind: "unknown", message: scrub(error instanceof Error ? error.message : String(error)) };
       const unknown: QualificationAttemptRecord = {
         ...record,
         status: "unknown",
         diagnostic,
+        ...(error instanceof OpenRouterTransportError && error.progress ? { latestProgress: sanitizeProgress(error.progress) } : {}),
         completedAt: completedAt.toISOString(),
         elapsedMs: Math.max(0, Math.round(elapsedMs)),
         usageStatus: "unknown",
@@ -306,22 +377,28 @@ export abstract class QualificationAttemptStoreBase {
     await this.mutate((attempts) => {
       const record = attempts.find((attempt) => attempt.attemptId === attemptId);
       if (!record) throw new QualificationAttemptError("resume_conflict", `Generation evidence references missing provider attempt ${attemptId}.`);
-      const nextRecord: QualificationAttemptRecord = event.type === "draft_validation"
+      const nextRecord: QualificationAttemptRecord = event.type === "presentation_validation"
+        ? {...record,presentationDiagnostics:[...(record.presentationDiagnostics??[]),structuredClone(event.diagnostics)]}
+        : event.type === "presentation_saved"
+          ? {...record,presentationReceipt:{presentationSha256:event.presentationSha256,formulationSha256:event.formulationSha256,writerViewSha256:event.writerViewSha256,inputSha256:event.inputSha256,presentationRulesSha256:event.presentationRulesSha256}}
+        : event.type === "draft_validation"
         ? { ...record, validation: { ok: event.ok, issues: event.issues.slice(0, 50), ...(event.draftSha256 ? { draftSha256: event.draftSha256 } : {}) } }
         : event.type === "review_receipt"
           ? { ...record, reviewReceipt: structuredClone(event.receipt) as Record<string, unknown> }
           : event.type === "review_validation"
             ? { ...record, validation: { ok: false, issues: event.issues.slice(0, 50) } }
-            : event.type === "formulation_saved"
-              ? { ...record, formulationReceipt: { formulationSha256: event.formulationSha256, analysisSha256: event.analysisSha256 } }
-              : { ...record, repairDecisions: [...(record.repairDecisions ?? []), { reason: event.reason, issueCount: event.issueCount }] };
+            : event.type === "formulation_diagnostics"
+              ? { ...record, formulationDiagnostics: [...(record.formulationDiagnostics ?? []), structuredClone(event.diagnostics)] }
+              : event.type === "formulation_saved"
+                ? { ...record, formulationReceipt: { formulationSha256: event.formulationSha256, analysisSha256: event.analysisSha256 } }
+                : { ...record, repairDecisions: [...(record.repairDecisions ?? []), { reason: event.reason, issueCount: event.issueCount }] };
       return { next: attempts.map((attempt) => attempt.attemptId === attemptId ? nextRecord : attempt), value: undefined };
     });
   }
 
 }
 
-export type ProviderAttemptStore = Pick<QualificationAttemptStoreBase, "list" | "get" | "begin" | "complete" | "markUnknown" | "recordGenerationEvent">;
+export type ProviderAttemptStore = Pick<QualificationAttemptStoreBase, "list" | "get" | "begin" | "complete" | "markUnknown" | "recordProgress" | "recordGenerationEvent">;
 
 /** A single-writer, repository-local, atomic JSON attempt ledger. */
 export class FileQualificationAttemptStore extends QualificationAttemptStoreBase {
@@ -439,6 +516,8 @@ export class JournaledPwrp71Transport implements OpenRouterTransport {
     /** Optional local development evidence sink, invoked only after both privacy checks. */
     readonly onRequest?: (request: OpenRouterGenerationRequest, wireRequest: OpenRouterGenerationRequest) => void | Promise<void>;
     readonly onResult?: (request: OpenRouterGenerationRequest, result: OpenRouterGenerationResult) => void | Promise<void>;
+    /** Local diagnostic callback invoked only after the progress row is durable. */
+    readonly onProgress?: (request: OpenRouterGenerationRequest, progress: OpenRouterProgress) => void | Promise<void>;
   }) {
     this.store = input.store;
     this.transport = input.transport;
@@ -456,6 +535,7 @@ export class JournaledPwrp71Transport implements OpenRouterTransport {
     this.now = input.now ?? (() => new Date());
     this.onRequest = input.onRequest;
     this.onResult = input.onResult;
+    this.onProgress = input.onProgress;
   }
 
   private readonly store: ProviderAttemptStore;
@@ -471,8 +551,9 @@ export class JournaledPwrp71Transport implements OpenRouterTransport {
   private readonly now: () => Date;
   private readonly onRequest?: (request: OpenRouterGenerationRequest, wireRequest: OpenRouterGenerationRequest) => void | Promise<void>;
   private readonly onResult?: (request: OpenRouterGenerationRequest, result: OpenRouterGenerationResult) => void | Promise<void>;
+  private readonly onProgress?: (request: OpenRouterGenerationRequest, progress: OpenRouterProgress) => void | Promise<void>;
 
-  async generate(request: OpenRouterGenerationRequest, localIdentityContext?: ProviderPrivacyIdentityContext): Promise<OpenRouterGenerationResult> {
+  async generate(request: OpenRouterGenerationRequest, localIdentityContext?: ProviderPrivacyIdentityContext, observer?: OpenRouterProgressObserver): Promise<OpenRouterGenerationResult> {
     const identityContext = mergeProviderPrivacyIdentityContexts(this.privacyIdentityContext, localIdentityContext);
     try {
       assertProviderRequestPrivacy(request, { identityContext, outboundStrings: [this.endpoint, ...this.outboundMetadataStrings] });
@@ -491,6 +572,7 @@ export class JournaledPwrp71Transport implements OpenRouterTransport {
       providerPolicy: this.providerPolicy,
       promptCacheOptions: { mode: "explicit" },
       includeUsage: true,
+      stream: true,
     };
     try {
       // The durable journal stores both forms. Recheck the exact pinned wire
@@ -521,7 +603,12 @@ export class JournaledPwrp71Transport implements OpenRouterTransport {
     let result: OpenRouterGenerationResult;
     authorizePwrp71BudgetedRequest(wireRequest);
     try {
-      result = await this.transport.generate(wireRequest, identityContext);
+      result = await this.transport.generate(wireRequest, identityContext, async (progress) => {
+        const safe = sanitizeProgress(progress);
+        await this.store.recordProgress(request.idempotencyKey, safe);
+        await this.onProgress?.(request, safe);
+        await observer?.(safe);
+      });
       await this.store.complete(request.idempotencyKey, result, Date.now() - startedMs, this.now(), this.usageStatus);
     } catch (error) {
       await this.store.markUnknown(request.idempotencyKey, error, Date.now() - startedMs, this.now());

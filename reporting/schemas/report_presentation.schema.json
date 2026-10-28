@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "presentation_contract": {
+      "const": "PWRP-PRESENTATION-2"
+    },
+    "portrait_account": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Choose the recognizable starting concern, a specific closing understanding derived from complete supplied personal premises, and what the body must develop to earn it. The recognition need not be prewritten in a unit. No additional personal premise, motive, cause, history or scope is authorized; do not select an inventory of final summaries as the destination."
+        },
+        "unit_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "minItems": 0
+        }
+      },
+      "required": [
+        "text",
+        "unit_ids"
+      ]
+    },
+    "movements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reader_gain": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The change or deepening of understanding this movement achieves from supplied commitments, without a new personal premise. Preserve important independent experience without inventing a link; a note conclusion does not need its own gain."
+          },
+          "unit_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "minItems": 0
+          },
+          "approach": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Allocate experience, emotional development, bounded shared scope and returns to earn the gain and whole-account destination. Do not copy the facts or reader_gain again. A purposeful recap is allowed, but prospective notes do not commission a closing inventory; preserve their unique substance wherever useful. Never transfer scope, expectation, outcome or referent."
+          }
+        },
+        "required": [
+          "reader_gain",
+          "unit_ids",
+          "approach"
+        ]
+      }
+    },
+    "formulation_requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "unit_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "aspect": {
+            "enum": [
+              "missing_logic",
+              "missing_experience",
+              "missing_relationship",
+              "weak_center",
+              "opaque_meaning",
+              "missing_condition",
+              "scope_mismatch"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The specific absent or incorrect personal premise, condition or substantive analytical relationship needed for responsible composition. A missing prewritten sentence for an implication already supported by current premises is not a gap."
+          }
+        },
+        "required": [
+          "unit_ids",
+          "aspect",
+          "detail"
+        ]
+      },
+      "description": "Request upstream formulation for necessary personal or substantive analytical premises absent or wrong in the current view, using existing narratable unit IDs. Editorial derivation needing no added personal premise does not require a prewritten conclusion."
+    }
+  },
+  "required": [
+    "presentation_contract",
+    "portrait_account",
+    "movements",
+    "formulation_requests"
+  ]
+}

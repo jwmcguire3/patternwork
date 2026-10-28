@@ -13,7 +13,7 @@
         "minLength": 1
       },
       "uniqueItems": true,
-      "minItems": 1
+      "minItems": 0
     },
     "sections": {
       "type": "array",
@@ -46,7 +46,7 @@
                     "minLength": 1
                   },
                   "uniqueItems": true,
-                  "minItems": 1
+                  "minItems": 0
                 }
               },
               "required": [
@@ -86,16 +86,24 @@
               "missing_experience",
               "missing_relationship",
               "weak_center",
-              "opaque_meaning"
+              "opaque_meaning",
+              "missing_condition",
+              "scope_mismatch"
             ]
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The specific missing or incorrect personal premise, condition, identity or substantive analytical relationship, expressed from current writer view without inventing a source fact. Do not request a prewritten sentence for an implication licensed by the complete supplied premises."
           }
         },
         "required": [
           "unit_ids",
-          "aspect"
+          "aspect",
+          "detail"
         ]
       },
-      "description": "Use only when responsible development requires an additional analytical conclusion. Never invent it in prose. Requests trigger bounded reformulation; they cannot ship."
+      "description": "Use only when responsible development requires an additional personal premise or substantive analytical relationship. missing_logic remains valid for an absent necessary psychological relation. Supported editorial derivation alone does not require formulation. Requests trigger the existing bounded reformulation and cannot ship."
     }
   },
   "required": [

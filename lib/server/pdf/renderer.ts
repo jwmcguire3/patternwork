@@ -1,3 +1,5 @@
+import {presentationArtifactRules} from '../reports/pwrp71-formulation-integration.ts';
+import type {PresentationEnvelope} from '../reports/pwrp71-presentation.ts';
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +16,7 @@ import { loadPwqe5SourcePackage } from "../reports/pwqe6-source.ts";
 import type { Pwqe6ReportArtifact } from "../reports/types.ts";
 import type { Pwrp71ReportArtifact } from "../reports/pwrp71-validation.ts";
 import { validatePwrp71ReportDraft } from "../reports/pwrp71-validation.ts";
-import { artifactFormulationIssues, attachFormulation, type FormulationEnvelope } from "../reports/pwrp71-formulation-core.ts";
+import { analystSource, artifactFormulationIssues, attachFormulation, type FormulationEnvelope } from "../reports/pwrp71-formulation-core.ts";
 import { loadPwqe51SourcePackage } from "../../question-engine/pwqe51-source.ts";
 import { loadPwrp71SourcePackage } from "../reports/pwrp71-source.ts";
 import { preparePwrp71Request } from "../reports/pwrp71-adapter.ts";
@@ -243,9 +245,9 @@ export async function renderAndVerifyCanonicalPdf(input: RenderCanonicalPdfInput
     ]);
     const prepared = preparePwrp71Request({ packet, reportType: input.reportType, questionSource, reportSource, acceptedLayers: input.acceptedLayers, canonicalResponseEvidence: input.canonicalResponseEvidence });
     const validation = validatePwrp71ReportDraft({ value: artifact.draft, reportType: input.reportType, snapshotId: input.snapshotId, packet, source: reportSource });
-    const formulationIssues = artifactFormulationIssues(artifact);
+    const formulationIssues = artifactFormulationIssues(artifact,analystSource({...packet,accepted_layers:input.acceptedLayers??{}}),presentationArtifactRules(reportSource,packet,input.reportType));
     const reconstructed = validation.ok && formulationIssues.length === 0
-      ? attachFormulation(validation.value, artifact.formulation as unknown as FormulationEnvelope)
+      ? attachFormulation(validation.value, artifact.formulation as unknown as FormulationEnvelope,artifact.presentation as unknown as PresentationEnvelope)
       : undefined;
     const artifactDigest = (artifact.digests as JsonObject).artifact_sha256;
     const artifactWithoutDigests = Object.fromEntries(Object.entries(artifact).filter(([key]) => key !== "digests"));

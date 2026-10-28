@@ -17,7 +17,7 @@ export function buildOpenRouterWirePayload(request: OpenRouterGenerationRequest)
       { role: "system", content: request.system },
       { role: "user", content: request.prompt },
     ],
-    stream: false,
+    stream: request.stream === true,
     max_completion_tokens: request.maxOutputTokens,
     reasoning: { effort: request.reasoningEffort },
     provider,

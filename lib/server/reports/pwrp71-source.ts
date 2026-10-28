@@ -1,3 +1,4 @@
+import { formulationAuthoringSchema } from './pwrp71-formulation-compiler.ts';
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -7,12 +8,13 @@ import { PWQE51_RELEASE_IDENTITY } from "../../question-engine/pwqe51-source.ts"
 
 export const PWRP71_SOURCE_DIRECTORY = "reporting" as const;
 export const PWRP71_RELEASE_MANIFEST_PATH = `${PWRP71_SOURCE_DIRECTORY}/contracts/report_release_manifest.json` as const;
-export const PWRP71_RELEASE_MANIFEST_SHA256 = "bf793da28469db17e3e9b351907eccabc06efa140e947488a1ec2ce1ba4e097c" as const;
+export const PWRP71_RELEASE_MANIFEST_SHA256 = "49b7f2b348daf16e8c955d370bac09d3196fb03fd2db131b07f8ca4aaa11588f" as const;
 
 export const PWRP71_PROMPT_FILES = {
   shared: "prompts/00_SHARED_REPORT_PROMPT_v7.md",
   formulation: "prompts/09_FORMULATION_PROMPT.md",
   narrative: "prompts/10_NARRATIVE_PROMPT.md",
+  presentation: "prompts/11_PRESENTATION_PROMPT.md",
   voiceCompanion: "prompts/08_VOICE_COMPANION.md",
   mapping: "prompts/01_MAPPING_REPORT_PROMPT.md",
   ifs: "prompts/02_IFS_REPORT_PROMPT.md",
@@ -81,7 +83,7 @@ export interface Pwrp71SourcePackage {
   readonly policy: Pwrp71ReportPolicy;
   readonly prompts: Readonly<Record<Pwrp71PromptKey, string>>;
   readonly constructGuide: string;
-  readonly schemas: { readonly reportDraft: JsonSchema; readonly reportReview: JsonSchema; readonly reportFormulation: JsonSchema; readonly reportNarrative: JsonSchema };
+  readonly schemas: { readonly reportDraft: JsonSchema; readonly reportReview: JsonSchema; readonly reportFormulation: JsonSchema; readonly reportNarrative: JsonSchema; readonly reportPresentation: JsonSchema };
 }
 
 export interface Pwrp71SourceIssue {
@@ -99,6 +101,7 @@ const DRAFT_SCHEMA_FILE = "schemas/report_draft.schema.json";
 const REVIEW_SCHEMA_FILE = "schemas/report_review.schema.json";
 const FORMULATION_SCHEMA_FILE = "schemas/report_formulation.schema.json";
 const NARRATIVE_SCHEMA_FILE = "schemas/report_narrative.schema.json";
+const PRESENTATION_SCHEMA_FILE = "schemas/report_presentation.schema.json";
 const ALLOWED_FILES = new Set([
   ...Object.values(PWRP71_PROMPT_FILES),
   POLICY_FILE,
@@ -106,6 +109,7 @@ const ALLOWED_FILES = new Set([
   REVIEW_SCHEMA_FILE,
   FORMULATION_SCHEMA_FILE,
   NARRATIVE_SCHEMA_FILE,
+  PRESENTATION_SCHEMA_FILE,
   "contracts/ADDED_CHANNELS.md",
   "contracts/CONSTRUCT_GUIDE.md",
   "contracts/EVIDENCE_COVERAGE.md",
@@ -201,16 +205,17 @@ async function readJson<T>(workspaceRoot: string, relativePath: string): Promise
 async function loadPackage(workspaceRoot: string): Promise<Pwrp71SourcePackage> {
   const integrity = await verifyPwrp71SourceIntegrity(workspaceRoot);
   if (!integrity.ok) throw new Error(`PWRP 7.1 source integrity failed: ${JSON.stringify(integrity.issues)}`);
-  const [policy, promptValues, reportDraft, reportReview, reportFormulation, reportNarrative, constructGuide] = await Promise.all([
+  const [policy, promptValues, reportDraft, reportReview, reportFormulation, reportNarrative, reportPresentation, constructGuide] = await Promise.all([
     readJson<Pwrp71ReportPolicy>(workspaceRoot, POLICY_FILE),
     Promise.all(Object.values(PWRP71_PROMPT_FILES).map((file) => readFile(path.join(workspaceRoot, PWRP71_SOURCE_DIRECTORY, ...file.split("/")), "utf8"))),
     readJson<JsonSchema>(workspaceRoot, DRAFT_SCHEMA_FILE),
     readJson<JsonSchema>(workspaceRoot, REVIEW_SCHEMA_FILE),
     readJson<JsonSchema>(workspaceRoot, FORMULATION_SCHEMA_FILE),
     readJson<JsonSchema>(workspaceRoot, NARRATIVE_SCHEMA_FILE),
+    readJson<JsonSchema>(workspaceRoot, PRESENTATION_SCHEMA_FILE),
     readFile(path.join(workspaceRoot, PWRP71_SOURCE_DIRECTORY, "contracts/CONSTRUCT_GUIDE.md"), "utf8"),
   ]);
-  if (policy.prompt_composition !== "formulation_then_narrative_then_independent_review"
+  if (policy.prompt_composition !== "formulation_then_presentation_then_narrative_then_independent_review"
     || policy.release !== integrity.value.report_release
     || policy.shared_prompt !== PWRP71_PROMPT_FILES.shared
     || policy.voice_companion_prompt !== PWRP71_PROMPT_FILES.voiceCompanion
@@ -250,7 +255,9 @@ async function loadPackage(workspaceRoot: string): Promise<Pwrp71SourcePackage> 
     ajv.compile(reportDraft as object);
     ajv.compile(reportReview as object);
     ajv.compile(reportFormulation as object);
+    ajv.compile(formulationAuthoringSchema(reportFormulation as Record<string, any>) as object);
     ajv.compile(reportNarrative as object);
+    ajv.compile(reportPresentation as object);
   } catch (error) {
     throw new Error(`PWRP 7.1 schema compilation failed: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -260,7 +267,7 @@ async function loadPackage(workspaceRoot: string): Promise<Pwrp71SourcePackage> 
     policy,
     prompts,
     constructGuide,
-    schemas: { reportDraft, reportReview, reportFormulation, reportNarrative },
+    schemas: { reportDraft, reportReview, reportFormulation, reportNarrative, reportPresentation },
   };
 }
 

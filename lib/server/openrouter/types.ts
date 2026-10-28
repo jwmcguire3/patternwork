@@ -51,6 +51,45 @@ export type OpenRouterFailureKind =
   | "network"
   | "client_error";
 
+/** Local diagnostics only: never contains prompts, generated prose, or reasoning text. */
+export interface OpenRouterProgress {
+  readonly phase: "connecting" | "reading" | "completed" | "failed";
+  readonly failurePhase?: "connecting" | "reading";
+  readonly protocol: "sse" | "json";
+  readonly elapsedMs: number;
+  readonly timeoutMs: number;
+  readonly headersElapsedMs?: number;
+  readonly firstByteElapsedMs?: number;
+  readonly firstContentElapsedMs?: number;
+  readonly firstReasoningElapsedMs?: number;
+  readonly lastByteElapsedMs?: number;
+  readonly bytesReceived: number;
+  readonly framesReceived: number;
+  readonly contentCharacters: number;
+  readonly reasoningCharacters: number;
+  readonly generationId?: string;
+  readonly requestId?: string;
+  readonly httpStatus?: number;
+  readonly finishReason?: string;
+  readonly reconciliation?: OpenRouterGenerationReconciliation;
+}
+
+export interface OpenRouterGenerationReconciliation {
+  readonly status: "reported" | "unavailable" | "lookup_failed";
+  readonly generationId: string;
+  readonly httpStatus?: number;
+  readonly model?: string;
+  readonly cancelled?: boolean;
+  readonly generationTimeMs?: number;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly reasoningTokens?: number;
+  /** Exact provider decimal in USD, separate from authoritative attempt settlement. */
+  readonly costUsd?: number;
+}
+
+export type OpenRouterProgressObserver = (progress: OpenRouterProgress) => void | Promise<void>;
+
 export type OpenRouterGenerationResult =
   | { readonly ok: true; readonly output: JsonObject; readonly usage: OpenRouterUsage; readonly finishReason?: string }
   | {
@@ -86,6 +125,8 @@ export interface OpenRouterGenerationRequest {
   readonly promptCacheOptions?: OpenRouterPromptCacheOptions;
   /** Request usage and billing metadata explicitly when supported by OpenRouter. */
   readonly includeUsage?: boolean;
+  /** Explicit on newly admitted live requests; part of the exact wire fingerprint. */
+  readonly stream?: true;
 }
 
 /** Local-only comparison values. Never place these on a generation request. */
@@ -101,7 +142,7 @@ export interface ProviderPrivacyIdentityContext {
 export interface OpenRouterTransport {
   /** Exact endpoint used by this transport; live qualification fingerprints require it. */
   readonly endpoint?: string;
-  generate(request: OpenRouterGenerationRequest, localIdentityContext?: ProviderPrivacyIdentityContext): Promise<OpenRouterGenerationResult>;
+  generate(request: OpenRouterGenerationRequest, localIdentityContext?: ProviderPrivacyIdentityContext, onProgress?: OpenRouterProgressObserver): Promise<OpenRouterGenerationResult>;
 }
 
 export class OpenRouterTransportError extends Error {
@@ -117,11 +158,12 @@ export class OpenRouterTransportError extends Error {
   readonly providerErrorRaw?: string;
   readonly providerMetadataKeys?: readonly string[];
   readonly providerHints?: readonly string[];
+  readonly progress?: OpenRouterProgress;
 
   constructor(
     kind: Exclude<OpenRouterFailureKind, "invalid_json" | "refusal" | "provider_error">,
     message: string,
-    options: { retryable: boolean; retryAfterMs?: number; statusCode?: number; providerCode?: string; providerParam?: string; providerName?: string; providerUpstreamCode?: string; providerErrorRaw?: string; providerMetadataKeys?: readonly string[]; providerHints?: readonly string[]; cause?: unknown },
+    options: { retryable: boolean; retryAfterMs?: number; statusCode?: number; providerCode?: string; providerParam?: string; providerName?: string; providerUpstreamCode?: string; providerErrorRaw?: string; providerMetadataKeys?: readonly string[]; providerHints?: readonly string[]; progress?: OpenRouterProgress; cause?: unknown },
   ) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "OpenRouterTransportError";
@@ -136,5 +178,6 @@ export class OpenRouterTransportError extends Error {
     this.providerErrorRaw = options.providerErrorRaw;
     this.providerMetadataKeys = options.providerMetadataKeys;
     this.providerHints = options.providerHints;
+    this.progress = options.progress;
   }
 }

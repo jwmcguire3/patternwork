@@ -1,6 +1,11 @@
-import { editorialSignals } from './pwrp71-portrait-quality.ts';
-import { runFormulationPipeline, analystSource, providerFormulation, attachFormulation, type FormulationEnvelope } from "./pwrp71-formulation-core.ts";
-import { analysisDigest, createStageChecker, stageSystem, layerKey } from "./pwrp71-formulation-integration.ts";
+import { presentationAuthoringSchema, type PresentationEnvelope } from './pwrp71-presentation.ts';
+import { referenceCoverageInventory } from './pwrp71-bookkeeping.ts';
+import { formulationAuthoringSchema } from './pwrp71-formulation-compiler.ts';
+import { reviewCorrectionIssues, type ReviewCorrection } from './pwrp71-repair-contract.ts';
+import { editorialSignals, selectedNarrativeUnits } from './pwrp71-portrait-quality.ts';
+import { runFormulationPipeline, analystSource, providerFormulation, writerView, attachFormulation, type FormulationEnvelope } from "./pwrp71-formulation-core.ts";
+import { draftAnchorCatalog } from "./pwrp71-review-anchors.ts";
+import { analysisDigest, presentationRulesDigest, createStageChecker, stageSystem, layerKey } from "./pwrp71-formulation-integration.ts";
 import { createHash } from "node:crypto";
 import type { JsonObject, ReportType, ValidationIssue } from "../../question-engine/types.ts";
 import type { ReportEvidencePacketV3_1, SynthesisBundle } from "../../report-contracts/types.ts";
@@ -29,23 +34,23 @@ import { PWRP71_RELEASE_MANIFEST_SHA256, type Pwrp71SourcePackage } from "./pwrp
 import type { Pwrp71PreparedRequest } from "./pwrp71-adapter.ts";
 import { validatePwrp71ReportDraft } from "./pwrp71-validation.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
-import { validatePwrp71Review } from "./pwrp71-review.ts";
+import { validatePwrp71Review, preparePwrp71Review, reviewAuthoringSchema } from "./pwrp71-review.ts";
 import { QualificationAttemptError } from "./qualification/attempt-store.ts";
 import { type Pwrp71CitationDerivation } from "./pwrp71-citation-derivation.ts";
 import { constrainPwrp71ReferenceSchema } from "./pwrp71-reference-schema.ts";
 import { buildPwrp71AuthoredQuestionContext } from "./pwrp71-question-context.ts";
 
 /** Runtime input guidance; recorded separately from the pinned report-source release. */
-export const PWRP71_INPUT_GUIDANCE_VERSION = "pwrp71-formulation-input-v1";
+export const PWRP71_INPUT_GUIDANCE_VERSION = "pwrp71-formulation-input-v2-compiled-references";
 /** Separately versioned construction strategy; historical source guidance remains loadable. */
-export const PWRP71_REPAIR_STRATEGY_VERSION = "pwrp71-stage-routed-repair-v1";
+export const PWRP71_REPAIR_STRATEGY_VERSION = "pwrp71-scoped-repair-brief-v2";
 /** Budgeted structural/coverage correction after a fresh generation's semantic revision. */
-export const PWRP71_GENERATION_REPAIR_VERSION = "pwrp71-formulation-generation-v1";
-export const PWRP71_SCOPE_GUIDANCE_VERSION = "pwrp71-episode-context-guidance-v2";
+export const PWRP71_GENERATION_REPAIR_VERSION = "pwrp71-formulation-generation-v3-total-diagnostics";
+export const PWRP71_SCOPE_GUIDANCE_VERSION = "pwrp71-episode-context-guidance-v3";
 export const PWRP71_SCOPE_CONSTRUCTION_GUIDANCE = {
   version: PWRP71_SCOPE_GUIDANCE_VERSION,
   scope_authority: "Use packet episodes[].context, also listed in reference_inventory, for the structural scope classification. across_sampled_contexts requires at least two different episode-context values or two cited person referents; generic question context, episode families, or occurrence count alone do not meet that field's requirement. An occurrence-scoped claim can compare multiple cited occurrences within one context. These reference rules do not require a psychological formulation to prove a common part, cause, or actual sequence. Assess its warrant under the shared contract and keep its assertion at the supported scope.",
-  evidence_scope_repair: "For evidence_scope feedback, trace the cited observations to their actual occurrences and contexts. Correct references when the assertion is already accurate; correct or split the assertion and its dependent prose when it conflates experiences. Preserve valid scopes and unaffected prose. Distinct experiences may still support a theme, tension, or relationship through reasoned formulation. Keep routine reference limits internal; surface a qualification only when it materially changes that meaning.",
+  evidence_scope_repair: "Code derives scope.occurrence_ids and scope.person_ids from effective evidence; these are incidence lists, not a semantic endorsement. For context_scope or typicality feedback, inspect scope.level and its assertion against the actual cited contexts. Correct direct references or dependencies when the assertion is already accurate; correct or split the assertion and its dependent prose when it conflates experiences. Preserve valid scopes and unaffected prose. Distinct experiences may still support a theme, tension, or relationship through reasoned formulation. Keep routine reference limits internal; surface a qualification only when it materially changes that meaning.",
 } as const;
 
 
@@ -115,6 +120,7 @@ export interface GenerateCanonicalReportOptions {
   readonly formulationSeed?: FormulationEnvelope;
   /** Saved after structural validation, before narrative writing; not semantic approval. */
   readonly onPwrp71Formulation?: (formulation: FormulationEnvelope) => Promise<void> | void;
+  readonly onPwrp71Presentation?: (presentation: PresentationEnvelope) => Promise<void> | void;
   readonly continuation?: Pwrp71ContinuationSeed;
   /** Explicitly budgeted one-time structural correction after the semantic replacement. */
   readonly continuationStructuralRepair?: boolean;
@@ -129,6 +135,9 @@ export interface GenerateCanonicalReportOptions {
 }
 
 export type Pwrp71GenerationEvent =
+  | { readonly type: "presentation_validation"; readonly attemptId: string; readonly reportType: ReportType; readonly diagnostics: JsonObject }
+  | { readonly type: "presentation_saved"; readonly attemptId: string; readonly reportType: ReportType; readonly presentationSha256: string; readonly formulationSha256: string; readonly writerViewSha256: string; readonly inputSha256: string; readonly presentationRulesSha256: string }
+  | { readonly type: "formulation_diagnostics"; readonly attemptId: string; readonly reportType: ReportType; readonly diagnostics: JsonObject }
   | { readonly type: "formulation_saved"; readonly attemptId: string; readonly reportType: ReportType; readonly formulationSha256: string; readonly analysisSha256: string }
   | { readonly type: "draft_validation"; readonly attemptId: string; readonly reportType: ReportType; readonly ok: boolean; readonly issues: readonly ValidationIssue[]; readonly draftSha256?: string }
   | { readonly type: "review_receipt"; readonly attemptId: string; readonly reportType: ReportType; readonly receipt: JsonObject; readonly verdict: "accept" | "revise" | "invalid_input" }
@@ -196,6 +205,9 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
   let currentPrompt = buildGenerationPrompt(options.reportType, providerInput, promptContract);
   let previousOutput: JsonObject | undefined;
   let activeFormulation: FormulationEnvelope | undefined;
+  let activePresentation:PresentationEnvelope|undefined;
+  let activeNarrative:JsonObject|undefined;
+  const originalCriticismHistory:JsonObject[]=[];
   let validationIssues: readonly ValidationIssue[] = [];
   let callOrdinal = 0;
   let lastAttemptId = "";
@@ -281,8 +293,9 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
   const reviewPwrp71Draft = async (
     artifact: Pwrp71ReportArtifact,
     phase: "review" | "review_after_repair" | "review_retry",
-    validationIssues: readonly Pick<ValidationIssue, "code" | "path">[] = [],
-  ): Promise<{ readonly ok: true; readonly verdict: "accept" | "revise" | "invalid_input"; readonly review: JsonObject } | { readonly ok: false; readonly outcome: ReportGenerationOutcome }> => {
+    correction?: ReviewCorrection,
+    preservationBrief?: JsonObject,
+  ): Promise<{ readonly ok: true; readonly verdict: "accept" | "revise" | "invalid_input"; readonly review: JsonObject } | { readonly ok: false; readonly outcome: ReportGenerationOutcome; readonly review?: JsonObject }> => {
     if (!pwrp71) return { ok: false, outcome: failure(options.reportType, "pwrp71_review_binding", "PWRP 7.1 review source and packet are missing.", [], usages) };
     const packet = pwrp71.packet as Record<string, unknown>;
     if (!Array.isArray(packet.observations) || packet.observations.length === 0) {
@@ -303,9 +316,15 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
     }
     const reviewInput = {
       draft: artifact.draft,
+      draft_anchor_catalog: draftAnchorCatalog(artifact.draft).map(a=>({...a})),
+      ...(preservationBrief?{preservation_brief:preservationBrief}:{}),
       editorial_signals: editorialSignals(artifact.draft).map(signal => ({ ...signal })),
       source: analystSource(providerInput),
-      ...(activeFormulation ? { formulation: providerFormulation(activeFormulation.formulation), reviewed_formulation_sha256: activeFormulation.content_sha256 } : {}),
+      ...(activePresentation ? { presentation_context: { authority: "Editorial composition and derivation from complete current approved personal premises; no independent personal evidence or omission authority. An implication need not be prewritten if it adds no personal premise. Judge actual prose against source and those premises. Following a plan is not evidence of quality and departing is not itself a defect.", envelope: activePresentation } as unknown as JsonObject } : {}),
+      ...(activeFormulation ? { formulation: providerFormulation(activeFormulation.formulation), reference_derivation: activeFormulation.compilation as unknown as JsonObject, writer_view: writerView(activeFormulation.formulation), reviewed_formulation_sha256: activeFormulation.content_sha256 } : {}),
+      ...(correction ? { review_correction: correction as unknown as JsonObject } : {}),
+      ...(originalCriticismHistory.length ? { original_criticism_history: structuredClone(originalCriticismHistory) } : {}),
+      ...(activeFormulation ? { coverage_inventory: referenceCoverageInventory(activeFormulation.formulation, analystSource(providerInput), selectedNarrativeUnits(activeFormulation.formulation), activeNarrative) as JsonObject } : {}),
       current_observation_ids: currentObservationIds,
       current_observation_count: currentObservationIds.length,
       current_draft_references: pwrp71DraftReferences(artifact.draft),
@@ -320,20 +339,21 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
       pwrp71.source.prompts[layerKey(options.reportType)],
       pwrp71.source.prompts.voiceCompanion,
       pwrp71.source.prompts.reviewer,
-      "CURRENT EVIDENCE INVENTORY: The review input's current_observation_ids is the authoritative ordered list of current packet observations, and current_observation_count is its length. Partition that exact list across evidence_coverage groups so every listed ID appears exactly once and no other ID appears. Before returning, compare the union and count against the supplied list. Apply dispositions using the evidence and report; do not omit an observation to avoid evaluating it.",
+      "CURRENT EVIDENCE INVENTORY: Read the complete source and formulation. coverage_inventory is calculated reference incidence, not proof that meanings are represented or omissions harmless. Investigate its gaps against actual prose, including missing attribution tags, and report substantive omissions with evidence and reader impact. Do not return a duplicate inventory or exact-once partition.",
+      "REFERENCE COMPILATION: reference_derivation distinguishes model-selected direct leaves from inherited premise/sequence leaves. Closure and occurrence/person incidence are deterministic, not additional observations, proof of a common motive, recurrence, or semantic support. Assess dependency meaning and scope independently. A mechanically derived reference is not a model claim that every inherited detail independently establishes the conclusion.",
       "CURRENT DRAFT REFERENCES: current_draft_references is mechanically derived from this exact draft. Check any allegation about a claim's citations or a registry label's literal use against that index and the full draft. An observation absent from the citations can still be a material omission; assess its content separately rather than claiming it is cited. Literal label matches establish text presence, not semantic adequacy.",
       ...(options.citationClosure ? ["REFERENCE DERIVATION: citation_derivation records required inheritance from declared dependencies, restoration from an unchanged prior claim, or restoration of one malformed typed reference with a unique single-character current-source match. The typed recipe restricts occurrence matches to the claim's cited evidence. Only the recorded reference array strings changed; no assertion, scope level, role, relationship or prose changed. This establishes bookkeeping lineage, not semantic support or prior acceptance. Independently assess the entire exact draft, including every dependency, interpretation, scope, omission and readable statement against the actual source. Inherited or restored references must not be presumed sufficient or treated as a direct assertion of every detail."] : []),
-      ...(phase === "review_retry" ? [
-        "BOUNDED REVIEW RETRY: Reassess this same draft and evidence from scratch. A previous review response failed only the listed consistency checks; that failure is not evidence that the draft passes. The prior issues are supplied as code and path only.",
-        `Prior validator issues: ${validationIssues.map((issue) => `${issue.code} at ${issue.path}`).join("; ")}`,
-        "If any evidence_coverage item has disposition missing, include a material_omission issue whose evidence_ids cover every ID in that item, set quality_assessment.semantic_completeness.status to revise, and set the top-level verdict to revise. If you conclude no material omission exists, do not label any item missing. Account for each observation exactly once and use only current IDs. Do not change your substantive evaluation merely to satisfy a field; return accept only if the report independently meets every acceptance criterion.",
+      ...(correction ? [
+        "BOUNDED BOOKKEEPING CORRECTION: The draft, formulation and evidence are unchanged. Correct the previous review, not the report, and do not start a new assessment from scratch. review_correction contains the complete previous review, validator diagnostics and exact locked hashes.",
+        "Preserve each substantive issue's stable ID and category, failed judgments and substantive objection. Wording, references, anchors, ownership and task details may be corrected. The complete original remains immutable in correction provenance and accompanies subsequent semantic review. Stable IDs establish lineage, not semantic equivalence. Existing criticism cannot become acceptance merely because bookkeeping is repaired. Missing meaning belongs upstream.",
+        "One correction is allowed. If a requested bookkeeping fix would require abandoning a substantive criticism, retain the criticism and return the truthful rejection rather than manufacturing approval.",
       ] : []),
     ].join("\n\n");
     const reviewResult = await call(config.pinnedTier, phase, {
       system: reviewSystem,
       prompt: buildGenerationPrompt(options.reportType, reviewInput, "v7.1"),
-      schemaName: `patternwork_${options.reportType.toLowerCase()}_pwrp71_review_candidate_5`,
-      schema: pwrp71.source.schemas.reportReview as JsonObject,
+      schemaName: `patternwork_${options.reportType.toLowerCase()}_pwrp71_review_candidate_9`,
+      schema: reviewAuthoringSchema(pwrp71.source.schemas.reportReview as JsonObject) as JsonObject,
       assessmentData: reviewInput,
     });
     if (reviewResult.finishReason !== "stop") {
@@ -342,11 +362,21 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
     if (!reviewResult.ok) {
       return { ok: false, outcome: failure(options.reportType, "review_provider_failed", reviewResult.message, [invalidJsonIssue(reviewResult)], usages) };
     }
-    const validatedReview = validatePwrp71Review({ value: reviewResult.output, artifact, packet: pwrp71.packet, source: pwrp71.source });
-    if (!validatedReview.ok) {
-      await options.onPwrp71Event?.({ type: "review_validation", attemptId: lastAttemptId, reportType: options.reportType, ok: false, issues: validatedReview.issues });
-      return { ok: false, outcome: failure(options.reportType, "review_validation_failed", "PWRP 7.1 reviewer output failed schema or draft/evidence binding validation.", validatedReview.issues, usages) };
+    let preparedReview:JsonObject;
+    try{preparedReview=preparePwrp71Review(reviewResult.output,artifact,pwrp71.packet,pwrp71.source);}
+    catch(error){return {ok:false,outcome:failure(options.reportType,'review_privacy','Reviewer output failed its raw privacy boundary.',[{code:'privacy_review',path:'$.review',message:error instanceof Error?error.message:'Prohibited review identity content.'}],usages)};}
+    const validatedReview = validatePwrp71Review({ value: preparedReview, artifact, packet: pwrp71.packet, source: pwrp71.source,
+      acceptedLayers:providerInput.accepted_layers as Readonly<Record<string,JsonObject>>|undefined });
+    const correctionIssues = correction
+      ? reviewCorrectionIssues(correction.previous_review, preparedReview, currentObservationIds)
+      : [];
+    if (!validatedReview.ok || correctionIssues.length) {
+      const issues = [...(!validatedReview.ok ? validatedReview.issues : []), ...correctionIssues];
+      await options.onPwrp71Event?.({ type: "review_validation", attemptId: lastAttemptId, reportType: options.reportType, ok: false, issues });
+      return { ok: false, review: preparedReview,
+        outcome: failure(options.reportType, "review_validation_failed", "PWRP 7.1 review needs bookkeeping correction or remains invalid; substantive criticism was not waived.", issues, usages) };
     }
+    if(correction)originalCriticismHistory.push({original_review:structuredClone(correction.previous_review),corrected_review:structuredClone(preparedReview),reviewed_draft_sha256:correction.reviewed_draft_sha256,reviewed_formulation_sha256:correction.reviewed_formulation_sha256,reviewed_evidence_sha256:correction.reviewed_evidence_sha256});
     await options.onPwrp71Event?.({ type: "review_receipt", attemptId: lastAttemptId, reportType: options.reportType, receipt: validatedReview.value as unknown as JsonObject, verdict: validatedReview.value.verdict });
     return { ok: true, verdict: validatedReview.value.verdict, review: validatedReview.value.review };
   };
@@ -368,17 +398,26 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
         binding, manifest: pwrp71.source.manifestSha256, source: sourceView,
         ...(options.formulationSeed ? { seed: options.formulationSeed } : {}),
         check: checker,
+        presentationRulesSha256: presentationRulesDigest(pwrp71.source,options.reportType),
         call: async (stage, data, repair) => {
-          const rawSchema = stage === "formulation" ? pwrp71.source.schemas.reportFormulation : pwrp71.source.schemas.reportNarrative;
+          const rawSchema = stage === "formulation" ? pwrp71.source.schemas.reportFormulation : stage === "presentation" ? pwrp71.source.schemas.reportPresentation : pwrp71.source.schemas.reportNarrative;
           const response = await call(config.pinnedTier, repair ? "repair" : "initial", {
-            system: stageSystem(pwrp71.source, options.reportType, stage, repair),
+            system: stageSystem(pwrp71.source, options.reportType, stage, repair, {
+              narrativeEdit: Boolean(data.previous_narrative && data.editorial_feedback),
+              editorialFeedback: Boolean(data.editorial_feedback),
+              preservationBrief: Boolean(data.preservation_brief),
+            }),
             prompt: buildGenerationPrompt(options.reportType, data as JsonObject, "v7.1"),
-            schema: stage === "formulation" ? constrainPwrp71ReferenceSchema(rawSchema as JsonObject, pwrp71.packet) : rawSchema as JsonObject,
-            schemaName: `patternwork_${options.reportType.toLowerCase()}_pwrp71_${stage}_${stage === "formulation" ? 3 : 2}`,
+            schema: stage === "formulation" ? formulationAuthoringSchema(constrainPwrp71ReferenceSchema(rawSchema as JsonObject, pwrp71.packet)) as JsonObject : stage === "presentation" ? presentationAuthoringSchema(rawSchema as JsonObject) as JsonObject : rawSchema as JsonObject,
+            schemaName: `patternwork_${options.reportType.toLowerCase()}_pwrp71_${stage}_${stage === "formulation" ? 7 : stage === "presentation" ? 2 : 4}`,
             assessmentData: data as JsonObject,
           });
+          if(stage==='narrative'&&response.ok)activeNarrative=structuredClone(response.output);
           return response.ok ? { ok: true, output: response.output, finishReason: response.finishReason }
             : { ok: false, message: response.message, finishReason: response.finishReason };
+        },
+        onFormulationDiagnostics: async diagnostics => {
+          await options.onPwrp71Event?.({ type: "formulation_diagnostics", attemptId: lastAttemptId, reportType: options.reportType, diagnostics: diagnostics as JsonObject });
         },
         saveFormulation: async envelope => {
           activeFormulation = envelope;
@@ -386,20 +425,32 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
           await options.onPwrp71Event?.({ type: "formulation_saved", attemptId: lastAttemptId, reportType: options.reportType,
             formulationSha256: envelope.content_sha256, analysisSha256: envelope.binding.analysis_sha256 });
         },
-        validateDraft: async (draft, envelope) => {
+        onPresentationDiagnostics: async diagnostics => {
+          await options.onPwrp71Event?.({type:"presentation_validation",attemptId:lastAttemptId,reportType:options.reportType,diagnostics:diagnostics as JsonObject});
+        },
+        savePresentation: async presentation => {
+          activePresentation=structuredClone(presentation);
+          await options.onPwrp71Presentation?.(structuredClone(presentation));
+          await options.onPwrp71Event?.({type:"presentation_saved",attemptId:lastAttemptId,reportType:options.reportType,
+            presentationSha256:presentation.content_sha256,formulationSha256:presentation.binding.formulation_sha256,
+            writerViewSha256:presentation.binding.writer_view_sha256,inputSha256:presentation.binding.input_sha256,
+            presentationRulesSha256:presentation.binding.presentation_rules_sha256});
+        },
+        validateDraft: async (draft, envelope, presentation) => {
           activeFormulation = envelope;
           const result = validatePwrp71ReportDraft({ value: draft, reportType: options.reportType,
             snapshotId: pwrp71.request.binding.snapshot_id, packet: pwrp71.packet, source: pwrp71.source });
           await options.onPwrp71Event?.({ type: "draft_validation", attemptId: lastAttemptId, reportType: options.reportType,
             ok: result.ok, issues: result.ok ? [] : result.issues, ...(result.ok ? { draftSha256: hashCanonical(draft) } : {}) });
           if (!result.ok) return { ok: false, issues: [...result.issues] };
-          const artifact = attachFormulation(result.value, envelope);
+          const artifact = attachFormulation(result.value, envelope, presentation);
           return { ok: true, artifact };
         },
-        review: async (artifact, envelope, revised) => {
+        review: async (artifact, envelope, revised, correction, preservationBrief) => {
           activeFormulation = envelope;
-          const r = await reviewPwrp71Draft(artifact, revised ? "review_after_repair" : "review");
-          if (!r.ok) return { ok: false, issues: [{ code: "review_failed", path: "$", message: "Independent review was incomplete or failed structural validation; inspect the journal." }] };
+          const r = await reviewPwrp71Draft(artifact, correction ? "review_retry" : revised ? "review_after_repair" : "review", correction, preservationBrief);
+          if (!r.ok) return { ok: false, ...(r.review ? { review: r.review } : {}),
+            issues: r.outcome.ok ? [] : [...r.outcome.failure.issues] };
           return { ok: true, verdict: r.verdict, review: r.review };
         },
       });
@@ -516,7 +567,7 @@ function validatePwrp71GenerationBinding(reportType: ReportType, input: Generate
     issues.push({ code: "pwrp71_user_data_binding", path: "$.pwrp71.request.user_data", message: "Provider user data does not match the packet and report binding." });
   }
   if (request.system !== expectedPrompt || request.binding.prompt_sha256 !== hashText(expectedPrompt)
-    || canonical(request.response_schema) !== canonical(source.schemas.reportFormulation)) {
+    || canonical(request.response_schema) !== canonical(formulationAuthoringSchema(source.schemas.reportFormulation as JsonObject))) {
     issues.push({ code: "pwrp71_request_source", path: "$.pwrp71.request", message: "Prepared provider prompt or response schema does not match the pinned PWRP 7.1 source." });
   }
   return issues;

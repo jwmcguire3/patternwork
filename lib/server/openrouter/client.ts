@@ -5,6 +5,9 @@ import {
   type OpenRouterGenerationResult,
   type OpenRouterTransport,
   type OpenRouterUsage,
+  type OpenRouterProgress,
+  type OpenRouterProgressObserver,
+  type OpenRouterGenerationReconciliation,
   type ProviderPrivacyIdentityContext,
   OPENROUTER_PROVIDER_POLICY,
 } from "./types.ts";
@@ -12,8 +15,9 @@ import { buildOpenRouterWirePayload, OPENROUTER_DEFAULT_ENDPOINT } from "./wire.
 import { sanitizeProviderErrorDetail } from "./provider-error-details.ts";
 import { consumePwrp71BudgetAuthorization } from "../reports/qualification/budget-authorization.ts";
 import { assertProviderRequestPrivacy, mergeProviderPrivacyIdentityContexts } from "./privacy-boundary.ts";
+import { readOpenRouterStream } from "./stream.ts";
 
-export const OPENROUTER_DEFAULT_TIMEOUT_MS = 20 * 60 * 1_000;
+export const OPENROUTER_DEFAULT_TIMEOUT_MS = 40 * 60 * 1_000;
 const MAX_NODE_TIMEOUT_MS = 2_147_483_647;
 
 /** Resolve one full-request deadline without overflowing Node's timer range. */
@@ -75,6 +79,10 @@ function parseUsage(body: Record<string, unknown>, response: Response, requested
   if (!generationId || inputTokens === undefined || outputTokens === undefined || totalTokens === undefined || cost === undefined) {
     throw new OpenRouterTransportError("protocol", "OpenRouter omitted required generation usage metadata.", { retryable: false });
   }
+  const costMicros = Math.round(cost * 1_000_000);
+  if (!Number.isSafeInteger(costMicros) || costMicros < 0) {
+    throw new OpenRouterTransportError("protocol", "OpenRouter returned invalid usage cost metadata.", { retryable: false });
+  }
   return {
     generationId,
     requestId: response.headers.get("x-request-id") ?? response.headers.get("x-openrouter-request-id") ?? undefined,
@@ -82,7 +90,7 @@ function parseUsage(body: Record<string, unknown>, response: Response, requested
     outputTokens,
     reasoningTokens,
     totalTokens,
-    costMicros: Math.round(cost * 1_000_000),
+    costMicros,
     currency: "USD",
     model: typeof body.model === "string" ? body.model : requestedModel,
   };
@@ -91,6 +99,11 @@ function parseUsage(body: Record<string, unknown>, response: Response, requested
 function safeProviderField(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 96 || !/^[a-zA-Z0-9_.:/-]+$/.test(value)) return undefined;
   return value;
+}
+
+function diagnosticId(value: unknown, prefix: "generation" | "request"): string | undefined {
+  const pattern = prefix === "generation" ? /^(?:gen|chatcmpl|cmpl)-[A-Za-z0-9_-]{1,180}$/u : /^req-[A-Za-z0-9_-]{1,180}$/u;
+  return typeof value === "string" && pattern.test(value) ? value : undefined;
 }
 
 function successfulEnvelopeProviderError(body: Record<string, unknown>, choice: Record<string, unknown> | undefined): {
@@ -109,7 +122,7 @@ function successfulEnvelopeProviderError(body: Record<string, unknown>, choice: 
     : safeProviderField(error.code);
   const type = safeProviderField(error.type) ?? safeProviderField(metadata?.error_type);
   const providerName = safeProviderField(metadata?.provider_name);
-  const upstreamCode = safeProviderField(metadata?.provider_error_code);
+  const upstreamCode = safeProviderField(metadata?.provider_code) ?? safeProviderField(metadata?.provider_error_code);
   const metadataKeys = (metadata ? Object.keys(metadata).map((key) => `error.${key}`) : [])
     .filter((key) => /^[a-zA-Z0-9_.-]{1,72}$/u.test(key))
     .slice(0, 16);
@@ -155,7 +168,7 @@ async function responseError(response: Response, captureProviderErrorDetail: boo
     const providerParam = safeProviderField(error?.param);
     const metadata = asObject(error?.metadata);
     const providerName = safeProviderField(metadata?.provider_name);
-    const providerUpstreamCode = safeProviderField(metadata?.provider_error_code);
+    const providerUpstreamCode = safeProviderField(metadata?.provider_code) ?? safeProviderField(metadata?.provider_error_code);
     const providerErrorRaw = captureProviderErrorDetail ? sanitizeProviderErrorDetail(metadata?.raw) : undefined;
     const routerMetadata = asObject(body?.openrouter_metadata);
     const metadataKeys = [
@@ -204,7 +217,38 @@ export class OpenRouterClient implements OpenRouterTransport {
     this.captureProviderErrorDetail = options.captureProviderErrorDetail ?? false;
   }
 
-  async generate(request: OpenRouterGenerationRequest, localIdentityContext?: ProviderPrivacyIdentityContext): Promise<OpenRouterGenerationResult> {
+  private async reconcileGeneration(generationId: string): Promise<OpenRouterGenerationReconciliation> {
+    // Lookup is diagnostic evidence only. It never settles an incomplete result or enables replay.
+    if (this.endpoint !== OPENROUTER_DEFAULT_ENDPOINT) return { status: "unavailable", generationId };
+    const lookupController = new AbortController();
+    let lookupTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const deadline = new Promise<never>((_resolve, reject) => {
+        lookupTimer = setTimeout(() => { lookupController.abort(); reject(new Error("lookup_timeout")); }, 10_000);
+      });
+      const response = await Promise.race([this.fetchImpl(`https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(generationId)}`, {
+        headers: { authorization: `Bearer ${this.apiKey}` }, signal: lookupController.signal,
+      }), deadline]);
+      if (!response.ok) { void response.body?.cancel().catch(() => {}); return { status: "unavailable", generationId, httpStatus: response.status }; }
+      const body = asObject(await Promise.race([response.json(), deadline]));
+      const data = asObject(body?.data);
+      if (!data || data.id !== generationId) return { status: "lookup_failed", generationId, httpStatus: response.status };
+      const cost = finiteNumber(data.total_cost) ?? finiteNumber(data.usage);
+      return {
+        status: "reported", generationId, httpStatus: response.status,
+        ...(safeProviderField(data.model) ? { model: safeProviderField(data.model) } : {}),
+        ...(typeof data.cancelled === "boolean" ? { cancelled: data.cancelled } : {}),
+        ...(finiteNumber(data.generation_time) !== undefined ? { generationTimeMs: finiteNumber(data.generation_time) } : {}),
+        ...(finiteNumber(data.native_tokens_prompt) !== undefined ? { inputTokens: finiteNumber(data.native_tokens_prompt) } : {}),
+        ...(finiteNumber(data.native_tokens_completion) !== undefined ? { outputTokens: finiteNumber(data.native_tokens_completion) } : {}),
+        ...(finiteNumber(data.native_tokens_reasoning) !== undefined ? { reasoningTokens: finiteNumber(data.native_tokens_reasoning) } : {}),
+        ...(cost === undefined ? {} : { costUsd: cost }),
+      };
+    } catch { return { status: "lookup_failed", generationId }; }
+    finally { clearTimeout(lookupTimer); lookupController.abort(); }
+  }
+
+  async generate(request: OpenRouterGenerationRequest, localIdentityContext?: ProviderPrivacyIdentityContext, onProgress?: OpenRouterProgressObserver): Promise<OpenRouterGenerationResult> {
     const identityContext = mergeProviderPrivacyIdentityContexts(this.privacyIdentityContext, localIdentityContext);
     const wirePayload = buildOpenRouterWirePayload(request);
     const finalRequest: OpenRouterGenerationRequest = {
@@ -227,10 +271,85 @@ export class OpenRouterClient implements OpenRouterTransport {
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const startedMs = Date.now();
+    let progress: OpenRouterProgress = { phase: "connecting", protocol: request.stream ? "sse" : "json", elapsedMs: 0,
+      timeoutMs: this.timeoutMs, bytesReceived: 0, framesReceived: 0, contentCharacters: 0, reasoningCharacters: 0 };
+    let lastEmittedMs = -Infinity;
+    const emit = async (force = false) => {
+      progress = { ...progress, elapsedMs: Date.now() - startedMs };
+      if (force || progress.elapsedMs - lastEmittedMs >= 5_000) {
+        await onProgress?.(structuredClone(progress));
+        lastEmittedMs = progress.elapsedMs;
+      }
+    };
+    const wait = async <T>(promise: Promise<T>): Promise<T> => {
+      let aborted: (() => void) | undefined;
+      let heartbeat: ReturnType<typeof setTimeout> | undefined;
+      const abort = new Promise<never>((_resolve, reject) => {
+        aborted = () => reject(controller.signal.reason);
+        controller.signal.addEventListener("abort", aborted, { once: true });
+        if (controller.signal.aborted) aborted();
+      });
+      const pending = promise.then(value => ({ kind: "value" as const, value }));
+      try {
+        for (;;) {
+          const pulse = new Promise<{ kind: "pulse" }>(resolve => { heartbeat = setTimeout(() => resolve({ kind: "pulse" }), 15_000); });
+          const result = await Promise.race([pending, abort, pulse]);
+          clearTimeout(heartbeat);
+          if (result.kind === "value") return result.value;
+          await emit(true);
+        }
+      } finally {
+        clearTimeout(heartbeat);
+        if (aborted) controller.signal.removeEventListener("abort", aborted);
+      }
+    };
+    const onBytes = async (count: number) => {
+      const elapsed = Date.now() - startedMs;
+      progress = { ...progress, bytesReceived: progress.bytesReceived + count,
+        firstByteElapsedMs: progress.firstByteElapsedMs ?? elapsed, lastByteElapsedMs: elapsed };
+      await emit();
+    };
+    const onFrame = async (frame: Record<string, unknown>) => {
+      const choice = Array.isArray(frame.choices) ? asObject(frame.choices[0]) : undefined;
+      const delta = asObject(choice?.delta);
+      const content = typeof delta?.content === "string" ? delta.content.length : 0;
+      const details = Array.isArray(delta?.reasoning_details) ? delta.reasoning_details : [];
+      const reasoning = typeof delta?.reasoning === "string" ? delta.reasoning.length
+        : typeof delta?.reasoning_content === "string" ? delta.reasoning_content.length
+        : details.reduce((sum: number, row: unknown) => { const d = asObject(row); return sum + (typeof d?.text === "string" ? d.text.length : 0) + (typeof d?.summary === "string" ? d.summary.length : 0); }, 0);
+      const frameId = diagnosticId(frame.id, "generation");
+      if (frameId && progress.generationId && frameId !== progress.generationId) {
+        throw new OpenRouterTransportError("protocol", "OpenRouter returned conflicting generation identifiers.", { retryable: false });
+      }
+      const generationId = frameId ?? progress.generationId;
+      const firstContent = content > 0 && progress.firstContentElapsedMs === undefined;
+      const firstReasoning = reasoning > 0 && progress.firstReasoningElapsedMs === undefined;
+      const newId = generationId !== progress.generationId;
+      progress = { ...progress, framesReceived: progress.framesReceived + 1, generationId,
+        contentCharacters: progress.contentCharacters + content, reasoningCharacters: progress.reasoningCharacters + reasoning,
+        ...(firstContent ? { firstContentElapsedMs: Date.now() - startedMs } : {}),
+        ...(firstReasoning ? { firstReasoningElapsedMs: Date.now() - startedMs } : {}),
+        ...(safeProviderField(choice?.finish_reason) ? { finishReason: safeProviderField(choice?.finish_reason) } : {}),
+      };
+      await emit(newId || firstContent || firstReasoning);
+    };
+    const onGenerationId = async (rawId: string) => {
+      const generationId = diagnosticId(rawId, "generation");
+      if (!generationId) return;
+      if (progress.generationId && generationId !== progress.generationId) {
+        throw new OpenRouterTransportError("protocol", "OpenRouter returned conflicting generation identifiers.", { retryable: false });
+      }
+      if (generationId !== progress.generationId) {
+        progress = { ...progress, generationId };
+        await emit(true);
+      }
+    };
     try {
+      await emit(true);
       let response: Response;
       try {
-        response = await this.fetchImpl(this.endpoint, {
+        response = await wait(this.fetchImpl(this.endpoint, {
           method: "POST",
           signal: controller.signal,
           headers: {
@@ -242,15 +361,41 @@ export class OpenRouterClient implements OpenRouterTransport {
             ...(this.appTitle ? { "x-title": this.appTitle } : {}),
           },
           body: JSON.stringify(wirePayload),
-        });
+        }));
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") throw error;
         throw new OpenRouterTransportError("network", "OpenRouter request failed before a response was received.", { retryable: true, cause: error });
       }
       controller.signal.throwIfAborted();
+      progress = { ...progress, phase: "reading", headersElapsedMs: Date.now() - startedMs, httpStatus: response.status,
+        generationId: diagnosticId(response.headers.get("x-generation-id"), "generation"),
+        requestId: diagnosticId(response.headers.get("x-request-id") ?? response.headers.get("x-openrouter-request-id"), "request"),
+        protocol: response.headers.get("content-type")?.includes("text/event-stream") ? "sse" : "json" };
+      await emit(true);
+
+      const readJson = async (): Promise<Record<string, unknown>> => {
+        if (!response.body) throw new OpenRouterTransportError("protocol", "OpenRouter returned no response body.", { retryable: false });
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8", { fatal: true });
+        let text = "";
+        try {
+          for (;;) {
+            const chunk = await wait(reader.read());
+            if (chunk.done) break;
+            await onBytes(chunk.value.byteLength);
+            text += decoder.decode(chunk.value, { stream: true });
+            if (text.length > 16 * 1024 * 1024) throw new Error("response_limit");
+          }
+          text += decoder.decode();
+          return asObject(JSON.parse(text)) ?? {};
+        } finally { void reader.cancel().catch(() => {}); reader.releaseLock(); }
+      };
 
       if (!response.ok) {
-        const providerError = await responseError(response, this.captureProviderErrorDetail);
+        let body: Record<string, unknown> = {};
+        try { body = await readJson(); }
+        catch (error) { if (controller.signal.aborted) throw error; }
+        const providerError = await responseError(new Response(JSON.stringify(body), { status: response.status }), this.captureProviderErrorDetail);
         controller.signal.throwIfAborted();
         const errorDetails = {
           statusCode: response.status,
@@ -273,19 +418,47 @@ export class OpenRouterClient implements OpenRouterTransport {
 
       let body: Record<string, unknown>;
       try {
-        body = asObject(await response.json()) ?? {};
+        body = progress.protocol === "sse" ? await readOpenRouterStream(response, { wait, onBytes, onFrame, onGenerationId }) : await readJson();
       } catch (error) {
+        if (error instanceof OpenRouterTransportError) throw error;
         if (error instanceof Error && error.name === "AbortError") throw error;
         throw new OpenRouterTransportError("protocol", "OpenRouter returned a non-JSON response envelope.", { retryable: false, cause: error });
       }
       controller.signal.throwIfAborted();
-      const usage = parseUsage(body, response, request.model);
+      const bodyGenerationId = diagnosticId(body.id, "generation");
+      if (bodyGenerationId && progress.generationId && bodyGenerationId !== progress.generationId) {
+        throw new OpenRouterTransportError("protocol", "OpenRouter returned conflicting generation identifiers.", { retryable: false });
+      }
+      progress = { ...progress, generationId: diagnosticId(body.id, "generation") ?? progress.generationId };
       const choice = Array.isArray(body.choices) ? asObject(body.choices[0]) : undefined;
       const message = asObject(choice?.message);
       const refusal = message?.refusal;
       const finishReason = choice?.finish_reason;
       const finishMetadata = typeof finishReason === "string" ? { finishReason } : {};
       const providerDiagnostic = successfulEnvelopeProviderError(body, choice);
+      let usage: OpenRouterUsage;
+      try {
+        usage = parseUsage(body, response, request.model);
+      } catch (error) {
+        if (!providerDiagnostic) throw error;
+        // Preserve failure evidence, not a completed result, when usage is absent.
+        const cause = Object.assign(new Error("Provider error lacks complete usage metadata.", { cause: error }), {
+          code: "PROVIDER_ERROR_USAGE_MISSING",
+        });
+        const code = Number(providerDiagnostic.code);
+        const kind = code === 429 ? "rate_limited" : code >= 400 && code < 500 ? "client_error" : "server_error";
+        throw new OpenRouterTransportError(kind, "OpenRouter reported a provider error without complete usage metadata.", {
+          retryable: false, cause,
+          providerCode: providerDiagnostic.code ?? providerDiagnostic.type,
+          providerName: providerDiagnostic.providerName,
+          providerUpstreamCode: providerDiagnostic.upstreamCode,
+          providerMetadataKeys: providerDiagnostic.metadataKeys,
+          providerHints: providerDiagnostic.hints,
+        });
+      }
+      progress = { ...progress, phase: "completed", ...(typeof finishReason === "string" ? { finishReason: safeProviderField(finishReason) } : {}) };
+      await emit(true);
+      controller.signal.throwIfAborted();
       if (providerDiagnostic) {
         return {
           ok: false,
@@ -311,10 +484,21 @@ export class OpenRouterClient implements OpenRouterTransport {
         return { ok: false, kind: "invalid_json", message: "Structured output was invalid JSON.", usage, rawContent: content, ...finishMetadata };
       }
     } catch (error) {
-      if (controller.signal.aborted || error instanceof Error && error.name === "AbortError") {
-        throw new OpenRouterTransportError("timeout", `OpenRouter request exceeded ${this.timeoutMs} ms.`, { retryable: true, cause: error });
+      const timedOut = controller.signal.aborted || error instanceof Error && error.name === "AbortError";
+      clearTimeout(timer);
+      controller.abort();
+      const failurePhase = progress.phase === "connecting" ? "connecting" : "reading";
+      progress = { ...progress, phase: "failed", failurePhase };
+      try { await emit(true); } catch { /* The attached snapshot still reaches markUnknown if a diagnostic sink failed. */ }
+      if (progress.generationId) {
+        progress = { ...progress, reconciliation: await this.reconcileGeneration(progress.generationId) };
+        try { await emit(true); } catch { /* Never turn failed persistence into a completed provider result. */ }
       }
-      throw error;
+      if (timedOut) {
+        throw new OpenRouterTransportError("timeout", `OpenRouter request exceeded ${this.timeoutMs} ms while ${failurePhase === "connecting" ? "waiting for response headers" : "reading the response body"}.`, { retryable: true, cause: error, progress });
+      }
+      if (error instanceof OpenRouterTransportError) throw new OpenRouterTransportError(error.kind, error.message, { ...error, progress, cause: error });
+      throw new OpenRouterTransportError("protocol", "OpenRouter response could not be completed durably.", { retryable: false, cause: error, progress });
     } finally {
       clearTimeout(timer);
     }

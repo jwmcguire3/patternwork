@@ -1,4 +1,6 @@
-import { attachFormulation, artifactFormulationIssues, type FormulationEnvelope } from "../../lib/server/reports/pwrp71-formulation-core.ts";
+import {presentationArtifactRules} from '../../lib/server/reports/pwrp71-formulation-integration.ts';
+import type {PresentationEnvelope} from '../../lib/server/reports/pwrp71-presentation.ts';
+import { analystSource, attachFormulation, artifactFormulationIssues, type FormulationEnvelope } from "../../lib/server/reports/pwrp71-formulation-core.ts";
 import { PWRP71_QUESTION_CONTEXT_VERSION } from "../../lib/server/reports/pwrp71-question-context.ts";
 import { PWRP71_REFERENCE_SCHEMA_VERSION } from "../../lib/server/reports/pwrp71-reference-schema.ts";
 import { assertAssessmentRoute } from "./verify-assessment.ts";
@@ -27,6 +29,7 @@ import { type AssessmentRecord, writeImmutableJson } from "./assessment.ts";
 import { sha256Canonical } from "../../lib/report-contracts/delivery-validator.ts";
 import { buildOpenRouterWirePayload } from "../../lib/server/openrouter/wire.ts";
 import { renderAndVerifyCanonicalPdf, type PdfVerificationBoundary } from "../../lib/server/pdf/index.ts";
+import { buildProviderDiagnostics, formatProgressLine } from "./diagnostics.ts";
 
 export const REPORT_ORDER:ReportType[]=["MAP","IFS","PV","ATT","SYNTHESIS"];
 /** Existing configured tiers, or the one fixed unqualified IFS development candidate. */
@@ -710,7 +713,7 @@ export async function runReportBatch(options:RunReportBatchOptions) {
   sourceReviewAttemptId:continuation.sourceReviewAttemptId,
  }:undefined;
  const reviewRetryBinding=reviewRetry?{sourceRunBindingSha256:reviewRetry.sourceRunBindingSha256,sourceDraftSha256:reviewRetry.sourceDraftSha256,sourceDraftAttemptId:reviewRetry.sourceDraftAttemptId,sourceReviewAttemptId:reviewRetry.sourceReviewAttemptId,validationIssues:reviewRetry.validationIssues.map(({code,path})=>({code,path}))}:undefined;
- const binding={...(options.formulationSeed?{formulationSeedSha256:options.formulationSeed.content_sha256}:{}),...(recovery??{}),...(options.exportPdfs?{exportPdfs:true}:{}),...(mode==="generate"?{generationRepairVersion:PWRP71_GENERATION_REPAIR_VERSION,reviewReplacementStructuralRepairLimit:1}:{}),...(candidate!==undefined&&"unsuccessfulResponsePolicy" in candidate?{unsuccessfulResponsePolicy:candidate.unsuccessfulResponsePolicy}:{}),schema:"patternwork-report-dev-run-2",assessmentSha256:assessment.contentSha256,questionSourceSha256:questionSource.sourceManifestSha256,reportSourceSha256:reportSource.manifestSha256,types,modelPolicy,...(candidate?{candidate,candidateSha256}:{}),providerPolicy,billingBasisSha256,inputGuidanceVersion:PWRP71_INPUT_GUIDANCE_VERSION,questionContextVersion:PWRP71_QUESTION_CONTEXT_VERSION,scopeGuidanceVersion:PWRP71_SCOPE_GUIDANCE_VERSION,referenceSchemaVersion:PWRP71_REFERENCE_SCHEMA_VERSION,...(mode==="continue"?{repairStrategyVersion:PWRP71_REPAIR_STRATEGY_VERSION,structuralRepairLimit:structuralRepair?1:0}:{}),mode,aggregateMicros:options.aggregateMicros??0,perCallMicros:options.perCallMicros??0,operationalApproval:false,...(continuationBinding?{continuation:continuationBinding}:{}),...(reviewRetryBinding?{reviewRetry:reviewRetryBinding}:{}),...(closureBinding?{citationClosure:closureBinding}:{})};
+ const binding={...(options.formulationSeed?{formulationSeedSha256:options.formulationSeed.content_sha256}:{}),...(recovery??{}),...(options.exportPdfs?{exportPdfs:true}:{}),...(mode==="generate"?{generationRepairVersion:PWRP71_GENERATION_REPAIR_VERSION,reviewReplacementStructuralRepairLimit:1}:{}),...(candidate!==undefined&&"unsuccessfulResponsePolicy" in candidate?{unsuccessfulResponsePolicy:candidate.unsuccessfulResponsePolicy}:{}),schema:"patternwork-report-dev-run-2",transportDiagnosticsVersion:"openrouter-stream-progress-reconciliation-v1",assessmentSha256:assessment.contentSha256,questionSourceSha256:questionSource.sourceManifestSha256,reportSourceSha256:reportSource.manifestSha256,types,modelPolicy,...(candidate?{candidate,candidateSha256}:{}),providerPolicy,billingBasisSha256,inputGuidanceVersion:PWRP71_INPUT_GUIDANCE_VERSION,questionContextVersion:PWRP71_QUESTION_CONTEXT_VERSION,scopeGuidanceVersion:PWRP71_SCOPE_GUIDANCE_VERSION,referenceSchemaVersion:PWRP71_REFERENCE_SCHEMA_VERSION,...(mode==="continue"?{repairStrategyVersion:PWRP71_REPAIR_STRATEGY_VERSION,structuralRepairLimit:structuralRepair?1:0}:{}),mode,aggregateMicros:options.aggregateMicros??0,perCallMicros:options.perCallMicros??0,operationalApproval:false,...(continuationBinding?{continuation:continuationBinding}:{}),...(reviewRetryBinding?{reviewRetry:reviewRetryBinding}:{}),...(closureBinding?{citationClosure:closureBinding}:{})};
  const runBindingSha256=contentHash(canonical(binding));
  const candidateAdmission:ReportDevCandidateAdmission|undefined=candidate&&candidateSha256?{scope:"report-dev-experimental-v1",candidateId:candidate.id,candidateSha256,runBindingSha256}:undefined;
  await writeImmutableJson(path.join(directory,"binding.json"),binding);
@@ -724,7 +727,7 @@ export async function runReportBatch(options:RunReportBatchOptions) {
   });
  },onResult:(_request,result)=>{
   if(!options.testTransport&&result.usage.model==="offline/mock") throw new Error("A live development run cannot accept a mock provider response.");
- }}):undefined;
+ },onProgress:(request,progress)=>{console.log(formatProgressLine(request.idempotencyKey,progress));}}):undefined;
  if(mode!=="prepare"&&(!provider||!Number.isSafeInteger(options.aggregateMicros)||!Number.isSafeInteger(options.perCallMicros)||options.aggregateMicros!<=0||options.perCallMicros!<=0)) throw new Error("Generation requires a transport and explicit positive aggregate/per-call limits.");
  const layers:Record<string,JsonObject>={}, reports:Record<string,unknown>={};
  let failed=false,independentReviewCount=0;
@@ -750,7 +753,7 @@ export async function runReportBatch(options:RunReportBatchOptions) {
     await writeImmutableJson(path.join(sub,"normalized-draft.json"),closed.artifact.draft);
    }
    const events:JsonObject[]=[];
-   const outcome=await generateCanonicalReport({...(options.formulationSeed?{formulationSeed:options.formulationSeed}:{}),onPwrp71Formulation:async envelope=>{const folder=path.join(sub,"formulations");await mkdir(folder,{recursive:true,mode:0o700});await writeImmutableJson(path.join(folder,`${envelope.content_sha256}.json`),envelope);},reportType:type,input:request.value.user_data,packets:[packet],provider:provider!,privacyIdentityContext,invocationKey:`dev:${runBindingSha256}`,spentMicros:0,costCapMicros:options.aggregateMicros!,modelPolicy,contractVersion:"v7.1",reviewReplacementStructuralRepair:mode==="generate",stopOnUnsuccessfulProviderResponse:candidate!==undefined&&"unsuccessfulResponsePolicy" in candidate,...(candidate?{requestIdentityLabel:candidate.id}:{}),...(continuation?{continuation,continuationStructuralRepair:structuralRepair}:{}),...(reviewRetry?{reviewRetry}:{}),...(citationClosure?{citationClosure}:{}),beforeProviderRequest:({assessmentData,previousOutput})=>{assertNoRespondentFullNameInPwrp71ModelInput(assessmentData);if(previousOutput)assertNoRespondentFullNameInGeneratedDraft(previousOutput);},pwrp71:{request:request.value,packet,source:reportSource,questionSource},onPwrp71Event:async event=>{assertNoRespondentClassification(event);assertNoRespondentFullName(event);events.push(event as unknown as JsonObject);await store.recordGenerationEvent(event);}});
+   const outcome=await generateCanonicalReport({...(options.formulationSeed?{formulationSeed:options.formulationSeed}:{}),onPwrp71Formulation:async envelope=>{const folder=path.join(sub,"formulations");await mkdir(folder,{recursive:true,mode:0o700});await writeImmutableJson(path.join(folder,`${envelope.content_sha256}.json`),envelope);},onPwrp71Presentation:async envelope=>{const folder=path.join(sub,"presentations");await mkdir(folder,{recursive:true,mode:0o700});await writeImmutableJson(path.join(folder,`${envelope.content_sha256}.json`),envelope);},reportType:type,input:request.value.user_data,packets:[packet],provider:provider!,privacyIdentityContext,invocationKey:`dev:${runBindingSha256}`,spentMicros:0,costCapMicros:options.aggregateMicros!,modelPolicy,contractVersion:"v7.1",reviewReplacementStructuralRepair:mode==="generate",stopOnUnsuccessfulProviderResponse:candidate!==undefined&&"unsuccessfulResponsePolicy" in candidate,...(candidate?{requestIdentityLabel:candidate.id}:{}),...(continuation?{continuation,continuationStructuralRepair:structuralRepair}:{}),...(reviewRetry?{reviewRetry}:{}),...(citationClosure?{citationClosure}:{}),beforeProviderRequest:({assessmentData,previousOutput})=>{assertNoRespondentFullNameInPwrp71ModelInput(assessmentData);if(previousOutput)assertNoRespondentFullNameInGeneratedDraft(previousOutput);},pwrp71:{request:request.value,packet,source:reportSource,questionSource},onPwrp71Event:async event=>{assertNoRespondentClassification(event);assertNoRespondentFullName(event);events.push(event as unknown as JsonObject);await store.recordGenerationEvent(event);}});
    if(events.some((event)=>event.type==="review_receipt"||event.type==="review_validation")) independentReviewCount++;
    await writeImmutableJson(path.join(sub,"outcome.json"),outcome);
    await writeImmutableJson(path.join(sub,"events.json"),events);
@@ -758,10 +761,11 @@ export async function runReportBatch(options:RunReportBatchOptions) {
    const artifact=outcome.value.artifact as Pwrp71ReportArtifact;
    const receipt=events.filter(e=>e.type==="review_receipt").at(-1)?.receipt as JsonObject|undefined;
    const review=receipt?.review;
-   const validated=validatePwrp71Review({value:review,artifact,packet,source:reportSource});
+   const validated=validatePwrp71Review({value:review,artifact,packet,source:reportSource,acceptedLayers:layers});
    if(!validated.ok||validated.value.verdict!=="accept") throw new Error("Generated artifact lacks a current accepted review receipt.");
    await writeImmutableJson(path.join(sub,"artifact.json"),artifact);
    await writeImmutableJson(path.join(sub,"formulation.json"),artifact.formulation);
+   await writeImmutableJson(path.join(sub,"presentation.json"),artifact.presentation);
    await writeImmutableJson(path.join(sub,"review.json"),review);
    const markdown=artifact.report_markdown;
    // JSON is the authoritative immutable record; Markdown is its byte-identical projection.
@@ -792,20 +796,35 @@ export async function runReportBatch(options:RunReportBatchOptions) {
   }
  }
  const attempts=await store.list();
- const summary={...binding,reports,failed,providerAttempts:attempts.length,settledCostMicros:attempts.reduce((n,a)=>n+(a.usage?.costMicros??0),0),unknownAttempts:attempts.filter(a=>a.usageStatus==="unknown").map(a=>a.attemptId),operationalApproval:false,narrativeEvaluation:mode==="prepare"?"not_run":options.testTransport?"deterministic_transport_only":independentReviewCount===0?"not_reached":independentReviewCount===types.length?"model_review":"partial_model_review",directory};
+ const diagnosticsPath=path.join(directory,"provider-diagnostics.json");
+ await writeFile(diagnosticsPath,`${JSON.stringify(buildProviderDiagnostics(attempts),null,2)}\n`,{mode:0o600});
+ const summary={...binding,reports,failed,providerAttempts:attempts.length,settledCostMicros:attempts.reduce((n,a)=>n+(a.usage?.costMicros??0),0),unknownAttempts:attempts.filter(a=>a.usageStatus==="unknown").map(a=>a.attemptId),providerDiagnostics:"provider-diagnostics.json",operationalApproval:false,narrativeEvaluation:mode==="prepare"?"not_run":options.testTransport?"deterministic_transport_only":independentReviewCount===0?"not_reached":independentReviewCount===types.length?"model_review":"partial_model_review",directory};
  await writeFile(path.join(directory,"summary.json"),`${JSON.stringify(summary,null,2)}\n`,{mode:0o600});
  return summary;
 }
-export async function validateStoredReport(artifactPath:string,reviewPath:string|undefined,packet:JsonObject,source:Pwrp71SourcePackage,type:ReportType) {
+export async function validateStoredReport(artifactPath:string,reviewPath:string|undefined,packet:JsonObject,source:Pwrp71SourcePackage,type:ReportType,acceptedLayers?:Readonly<Record<string,JsonObject>>) {
+ if(type==='SYNTHESIS'&&!acceptedLayers){
+  const currentLayers:Record<string,JsonObject>={};
+  const runDirectory=path.dirname(path.dirname(path.resolve(artifactPath)));
+  for(const layer of ['IFS','PV','ATT'] as const){
+   const layerArtifact=path.join(runDirectory,layer,'artifact.json'),layerReview=path.join(runDirectory,layer,'review.json');
+   const checked=await validateStoredReport(layerArtifact,layerReview,packet,source,layer);
+   const receipt=checked.semanticReview;
+   if(!checked.structural.ok||typeof receipt!=='object'||!receipt.ok||receipt.value.verdict!=='accept')throw new Error(`Synthesis inspection requires a current accepted ${layer} report from this run, or explicit acceptedLayers.`);
+   const stored=JSON.parse(await readFile(layerArtifact,'utf8')) as JsonObject;
+   currentLayers[layer]=stored.draft as JsonObject;
+  }
+  acceptedLayers=currentLayers;
+ }
  const raw=JSON.parse(await readFile(artifactPath,"utf8")) as JsonObject;
  const draft=raw.draft??raw;
  const structural=validatePwrp71ReportDraft({value:draft,reportType:type,snapshotId:String(packet.snapshot_id),packet,source});
  if(!structural.ok) return {structural,semanticReview:"not_evaluated"};
  const envelope=raw.formulation as unknown as FormulationEnvelope|undefined;
- const projected=envelope?attachFormulation(structural.value,envelope):structural.value;
- const formIssues=artifactFormulationIssues(projected);
+ const projected=envelope?attachFormulation(structural.value,envelope,raw.presentation as unknown as PresentationEnvelope):structural.value;
+ const formIssues=artifactFormulationIssues(projected,analystSource({...packet,accepted_layers:acceptedLayers??{}}),presentationArtifactRules(source,packet,type));
  if(formIssues.length)return {structural:{ok:false,issues:formIssues},semanticReview:"not_evaluated"};
  if(raw.artifact_type&&canonical(raw)!==canonical(projected)) return {structural:{ok:false,issues:[{code:"artifact_projection",path:"$",message:"Stored artifact differs from the exact validated draft projection or current source."}]},semanticReview:"not_evaluated"};
- const review=reviewPath?validatePwrp71Review({value:JSON.parse(await readFile(reviewPath,"utf8")),artifact:projected,packet,source}):undefined;
+ const review=reviewPath?validatePwrp71Review({value:JSON.parse(await readFile(reviewPath,"utf8")),artifact:projected,packet,source,acceptedLayers}):undefined;
  return {structural:{ok:true,issues:[]},semanticReview:review??"not_supplied",operationalApproval:false};
 }

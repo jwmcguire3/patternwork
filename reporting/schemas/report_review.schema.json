@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "properties": {
     "review_contract": {
-      "const": "PWRP-REVIEW-7.1.0-candidate.5"
+      "const": "PWRP-REVIEW-7.1.0-candidate.9"
     },
     "report_release": {
       "const": "PWRP-7.1.0-candidate.1"
@@ -94,6 +94,52 @@
           "requested_change": {
             "type": "string",
             "minLength": 1
+          },
+          "repair_owner": {
+            "enum": [
+              "source",
+              "formulation",
+              "narrative"
+            ]
+          },
+          "material_state": {
+            "enum": [
+              "available_in_writer_view",
+              "missing_from_writer_view",
+              "incorrect_formulation",
+              "no_new_meaning_required",
+              "source_invalid"
+            ]
+          },
+          "unit_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          },
+          "editorial_dimensions": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "recognizable_opening",
+                "distinctive_throughline",
+                "human_names",
+                "psychological_development",
+                "emotional_specificity",
+                "cumulative_structure",
+                "plain_language",
+                "nonrepetition",
+                "grounded_possibility"
+              ]
+            },
+            "uniqueItems": true,
+            "description": "Dimensions that this substantial editorial defect blocks; empty for a purely grounding issue."
+          },
+          "reader_impact": {
+            "type": "string",
+            "description": "For an editorial veto, explain the substantial misunderstanding, obstruction or loss of supported meaning caused by this defect. Empty for a purely grounding issue."
           }
         },
         "required": [
@@ -105,7 +151,12 @@
           "relationship_ids",
           "evidence_ids",
           "reason",
-          "requested_change"
+          "requested_change",
+          "repair_owner",
+          "material_state",
+          "unit_ids",
+          "editorial_dimensions",
+          "reader_impact"
         ]
       }
     },
@@ -184,339 +235,6 @@
         "narrative_quality"
       ]
     },
-    "evidence_coverage": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "evidence_ids": {
-            "type": "array",
-            "minItems": 1,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "disposition": {
-            "enum": [
-              "represented",
-              "context",
-              "not_material",
-              "missing"
-            ]
-          },
-          "claim_ids": {
-            "type": "array",
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "rationale": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "evidence_ids",
-          "disposition",
-          "claim_ids",
-          "rationale"
-        ]
-      }
-    },
-    "explanatory_assessment": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Positive explanatory value in this report layer, not a quota of findings or IFS roles. not_supported requires a source-bounded rationale; do not invent absent material.",
-      "properties": {
-        "functions": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "status": {
-              "enum": [
-                "adequate",
-                "not_supported",
-                "revise"
-              ]
-            },
-            "evidence_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "claim_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "rationale": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "status",
-            "evidence_ids",
-            "claim_ids",
-            "rationale"
-          ]
-        },
-        "triggers": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "status": {
-              "enum": [
-                "adequate",
-                "not_supported",
-                "revise"
-              ]
-            },
-            "evidence_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "claim_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "rationale": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "status",
-            "evidence_ids",
-            "claim_ids",
-            "rationale"
-          ]
-        },
-        "costs": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "status": {
-              "enum": [
-                "adequate",
-                "not_supported",
-                "revise"
-              ]
-            },
-            "evidence_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "claim_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "rationale": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "status",
-            "evidence_ids",
-            "claim_ids",
-            "rationale"
-          ]
-        },
-        "vulnerabilities": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "status": {
-              "enum": [
-                "adequate",
-                "not_supported",
-                "revise"
-              ]
-            },
-            "evidence_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "claim_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "rationale": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "status",
-            "evidence_ids",
-            "claim_ids",
-            "rationale"
-          ]
-        },
-        "relationships": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "status": {
-              "enum": [
-                "adequate",
-                "not_supported",
-                "revise"
-              ]
-            },
-            "evidence_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "claim_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "rationale": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "status",
-            "evidence_ids",
-            "claim_ids",
-            "rationale"
-          ]
-        },
-        "choice": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "status": {
-              "enum": [
-                "adequate",
-                "not_supported",
-                "revise"
-              ]
-            },
-            "evidence_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "claim_ids": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "uniqueItems": true
-            },
-            "rationale": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "status",
-            "evidence_ids",
-            "claim_ids",
-            "rationale"
-          ]
-        }
-      },
-      "required": [
-        "functions",
-        "triggers",
-        "costs",
-        "vulnerabilities",
-        "relationships",
-        "choice"
-      ]
-    },
-    "synthesis_opportunity": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "status": {
-          "enum": [
-            "realized",
-            "no_material_opportunity",
-            "revise"
-          ]
-        },
-        "evidence_ids": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "uniqueItems": true
-        },
-        "claim_ids": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "uniqueItems": true
-        },
-        "rationale": {
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": [
-        "status",
-        "evidence_ids",
-        "claim_ids",
-        "rationale"
-      ],
-      "description": "Evaluate the strongest material opportunity to connect or contrast findings; a source-grounded explanation is required even when none exists. A checklist of represented evidence alone is insufficient."
-    },
     "reviewed_formulation_sha256": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
@@ -572,12 +290,75 @@
               "embed_context",
               "remove_audit_commentary"
             ]
+          },
+          "issue_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "passages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "anchor_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "anchor_id"
+              ]
+            }
+          },
+          "problem": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Specific reader-facing defect; use writer-visible meaning only, not the private grounding diagnosis."
+          },
+          "edit_instruction": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concrete prose correction licensed by complete current writer-visible commitments and scope. Multiple meaning_basis fields may jointly license an editorial implication without a unit prewriting the final sentence. Add no personal premise, unsupported inference or scope transfer; missing personal or substantive analytical premises require formulation."
+          },
+          "meaning_basis": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "unit_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "field": {
+                  "enum": [
+                    "statement",
+                    "applicability"
+                  ]
+                }
+              },
+              "required": [
+                "unit_id",
+                "field"
+              ]
+            }
           }
         },
         "required": [
           "section_ids",
           "unit_ids",
-          "action"
+          "action",
+          "issue_ids",
+          "passages",
+          "problem",
+          "edit_instruction",
+          "meaning_basis"
         ]
       }
     },
@@ -609,18 +390,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -630,10 +406,7 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
         },
         "distinctive_throughline": {
@@ -660,18 +433,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -681,10 +449,7 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
         },
         "human_names": {
@@ -711,18 +476,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -732,10 +492,7 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
         },
         "psychological_development": {
@@ -762,18 +519,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -783,10 +535,7 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
         },
         "emotional_specificity": {
@@ -813,18 +562,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -834,10 +578,7 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
         },
         "cumulative_structure": {
@@ -864,18 +605,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -885,10 +621,7 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
         },
         "plain_language": {
@@ -915,18 +648,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -936,10 +664,7 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
         },
         "nonrepetition": {
@@ -966,18 +691,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -987,10 +707,7 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
         },
         "grounded_possibility": {
@@ -1017,18 +734,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "section_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "quote": {
+                  "anchor_id": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "section_id",
-                  "quote"
+                  "anchor_id"
                 ]
               }
             },
@@ -1038,23 +750,77 @@
             }
           },
           "required": [
-            "status",
-            "repair_owner",
-            "anchors",
-            "rationale"
+            "status"
           ]
+        }
+      }
+    },
+    "editorial_advice": {
+      "type": "array",
+      "description": "Optional improvements. These never block acceptance, select a repair route or consume a revision.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "dimension": {
+            "enum": [
+              "recognizable_opening",
+              "distinctive_throughline",
+              "human_names",
+              "psychological_development",
+              "emotional_specificity",
+              "cumulative_structure",
+              "plain_language",
+              "nonrepetition",
+              "grounded_possibility"
+            ]
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "anchor_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "anchor_id"
+              ]
+            }
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "suggested_change": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": []
+      }
+    },
+    "selection_assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "adequate",
+            "revise"
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
-        "recognizable_opening",
-        "distinctive_throughline",
-        "human_names",
-        "psychological_development",
-        "emotional_specificity",
-        "cumulative_structure",
-        "plain_language",
-        "nonrepetition",
-        "grounded_possibility"
+        "status",
+        "rationale"
       ]
     }
   },
@@ -1067,13 +833,11 @@
     "issues",
     "summary",
     "quality_assessment",
-    "evidence_coverage",
-    "explanatory_assessment",
-    "synthesis_opportunity",
     "reviewed_formulation_sha256",
     "revision_target",
     "narrative_tasks",
-    "editorial_assessment"
+    "editorial_assessment",
+    "selection_assessment"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Patternwork semantic review v7"

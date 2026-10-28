@@ -1,3 +1,4 @@
+import { formulationAuthoringSchema } from './pwrp71-formulation-compiler.ts';
 import { stageSystem } from "./pwrp71-formulation-integration.ts";
 import { assertNoRespondentClassification, assertNoRespondentFullName, assertNoRespondentFullNameInPwrp71ModelInput } from "./content-boundary.ts";
 import { createHash } from "node:crypto";
@@ -199,7 +200,7 @@ function validateSourceBindings(input: PreparePwrp71RequestInput, issues: Valida
     || reportSource.policy.compatible_question_release !== PWQE51_RELEASE_IDENTITY.questionRelease
     || reportSource.policy.compatible_router_format !== "patternwork-router-evidence-v1"
     || reportSource.policy.compatible_router_source_sha256 !== PWQE51_RELEASE_IDENTITY.sourceSha256
-    || reportSource.policy.prompt_composition !== "formulation_then_narrative_then_independent_review") {
+    || reportSource.policy.prompt_composition !== "formulation_then_presentation_then_narrative_then_independent_review") {
     issues.push(issue("report_source_binding", "$.reportSource", "Loaded report source is not compatible with the pinned PWQE 5.1/PWRP 7.1 candidate pair."));
   }
 }
@@ -491,7 +492,7 @@ export function preparePwrp71Request(input: PreparePwrp71RequestInput): Validati
   const request: Pwrp71PreparedRequest = {
     system,
     user_data: view as JsonObject,
-    response_schema: structuredClone(input.reportSource.schemas.reportFormulation) as JsonObject,
+    response_schema: formulationAuthoringSchema(input.reportSource.schemas.reportFormulation as JsonObject) as JsonObject,
     binding: {
       report_release: input.reportSource.policy.release,
       report_type: input.reportType,

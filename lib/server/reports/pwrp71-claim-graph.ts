@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 export interface ValidationIssue { code: string; path: string; message: string }
-export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-formulation-1";
+export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-formulation-2-total-diagnostics";
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 function rows(value: unknown): Record<string, unknown>[] {
-  return Array.isArray(value) ? value.map(record).filter((item): item is Record<string, unknown> => item !== undefined) : [];
+  return Array.isArray(value) ? value.map(item => record(item) ?? {}) : [];
 }
 
 function canonical(value: unknown): string {
@@ -34,7 +34,7 @@ function index(rowsValue: readonly Record<string, unknown>[], key: string, label
   return output;
 }
 
-export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet: Record<string, unknown>, issues: ValidationIssue[], requireReaderCoverage = true): void {
+export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet: Record<string, unknown>, issues: ValidationIssue[], requireReaderCoverage = false): void {
   const observations = index(rows(packet.observations), "id", "observation", issues, "$.packet.observations");
   const episodes = index(rows(packet.episodes), "id", "occurrence", issues, "$.packet.episodes");
   index(rows(packet.steps), "id", "step", issues, "$.packet.steps");
@@ -201,7 +201,7 @@ export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet:
     // D91.pending establishes a pending response only. An outcome needs an independently cited D92 observation.
     const pendingHelp = evidenceRows.some((row) => row.item_id === "D91" && (row.reported_value === "pending" || row.option_id === "D91.pending"));
     const helpOutcome = evidenceRows.some((row) => row.item_id === "D92");
-    if (pendingHelp && (claim.support_basis as unknown[] | undefined)?.includes("reported_effect") && !helpOutcome) {
+    if (pendingHelp && (Array.isArray(claim.support_basis) && claim.support_basis.includes("reported_effect")) && !helpOutcome) {
       issues.push(issue("pending_help_outcome", `$.claims[${i}].evidence_ids`, "A pending help response cannot support an invented outcome; cite the separate D92 outcome observation."));
     }
   }

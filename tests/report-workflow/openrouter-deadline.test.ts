@@ -45,9 +45,9 @@ test("a promptly completed real response body succeeds and the deadline is clean
 });
 
 test("full-request timeout configuration validates environment, constructor precedence and Node timer limits",()=>{
- assert.equal(OPENROUTER_DEFAULT_TIMEOUT_MS,1_200_000);
- assert.equal(resolveOpenRouterTimeoutMs(undefined,{}),1_200_000);
- assert.equal(resolveOpenRouterTimeoutMs(undefined,{OPENROUTER_TIMEOUT_MS:"  "}),1_200_000);
+ assert.equal(OPENROUTER_DEFAULT_TIMEOUT_MS,2_400_000);
+ assert.equal(resolveOpenRouterTimeoutMs(undefined,{}),2_400_000);
+ assert.equal(resolveOpenRouterTimeoutMs(undefined,{OPENROUTER_TIMEOUT_MS:"  "}),2_400_000);
  assert.equal(resolveOpenRouterTimeoutMs(undefined,{OPENROUTER_TIMEOUT_MS:" 12345 "}),12345);
  assert.equal(resolveOpenRouterTimeoutMs(45,{OPENROUTER_TIMEOUT_MS:"invalid"}),45);
  assert.equal(resolveOpenRouterTimeoutMs(undefined,{OPENROUTER_TIMEOUT_MS:"2147483647"}),2_147_483_647);

@@ -109,7 +109,7 @@ export function buildGenerationPrompt(reportType: ReportType, input: JsonObject,
   return [
     `Requested report type: ${reportType}`,
     contractVersion === "v7.1"
-      ? "The following object is the complete PWRP 7.1 source-bound evidence contract. It may contain opaque session or snapshot identifiers; respondent name fields are prohibited."
+      ? "The following object is the supplied PWRP 7.1 stage input. The system instructions define the authority of each field. Opaque session or snapshot identifiers may occur; respondent name fields are prohibited."
       : "The following object is the complete validated, pseudonymous input contract. It contains no email, direct contact data, or flat raw-answer list.",
     JSON.stringify(input),
   ].join("\n\n");
