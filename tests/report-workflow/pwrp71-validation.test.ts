@@ -1,3 +1,4 @@
+import { syntheticCompiledBindings } from "./helpers/pwrp71-lowlevel-bindings.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -51,6 +52,7 @@ function packet(): JsonObject {
 function draft(sourceRelease: string, packetValue = packet()): Record<string, unknown> {
   const p = packetValue as Record<string, unknown>;
   return {
+    ...syntheticCompiledBindings,
     report_release: sourceRelease,
     release_id: p.release_id,
     snapshot_id: p.snapshot_id,

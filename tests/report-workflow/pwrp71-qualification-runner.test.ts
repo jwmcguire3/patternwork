@@ -128,13 +128,26 @@ test("offline runner uses the production report/review loop and keeps output exp
       outputRoot,
       workspaceRoot: process.cwd(),
     });
-    assert.equal(run.status, "offline_complete");
+    assert.equal(run.status, "offline_complete", JSON.stringify(run.results.map(result => ({reportType:result.reportType,status:result.status,failure:result.failure}))));
     assert.equal(run.routeParity, "pending");
+    assert.deepEqual(run.candidatePolicy.reportModelPolicy, UNQUALIFIED_MOCK_MODEL_POLICY);
     assert.deepEqual(run.results.map(({ status }) => status), ["accepted", "accepted", "accepted", "accepted", "accepted"]);
     assert.deepEqual(run.selectedReports, ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"]);
     assert.ok(run.results.every((result) => result.usage?.status === "mock"));
     assert.equal(run.totalReportedCostMicros, 0);
-    assert.equal((await readPwrp71QualificationAttempts(run)).length, 10, "each report has a generation and a reviewer call");
+    const attempts = await readPwrp71QualificationAttempts(run);
+    assert.equal(attempts.length, 27, "IFS uses three source stages; the other four reports each use six guarded stages");
+    assert.equal(attempts.filter(attempt => attempt.reviewReceipt).length, 5, "every accepted report has an exact-draft review receipt");
+    assert.ok(attempts.every(attempt => attempt.status === "completed" && attempt.usageStatus === "mock" && attempt.usage?.costMicros === 0 && attempt.usage.model === "offline/mock"));
+    for (const reportType of run.selectedReports) {
+      const schemas = attempts.map(attempt => attempt.request.schemaName).filter(schema => schema.startsWith(`patternwork_${reportType.toLowerCase()}_`));
+      assert.deepEqual(schemas, reportType === "IFS"
+        ? ["manuscript_1", "annotation_1", "source_review_1"].map(stage => `patternwork_ifs_pwrp71_${stage}`)
+        : ["formulation_7", "boundary_1", "presentation_2", "boundary_1", "narrative_4", "review_candidate_9"].map(stage => `patternwork_${reportType.toLowerCase()}_pwrp71_${stage}`));
+    }
+    assert.equal(attempts.filter(attempt => attempt.formulationReceipt).length, 4);
+    assert.equal(attempts.filter(attempt => attempt.presentationReceipt).length, 4);
+    assert.equal(attempts.filter(attempt => attempt.sourceAnnotationReceipt).length, 1);
   });
 });
 
@@ -164,6 +177,9 @@ test("v3 runner selects only router replay packets and blocks reports without a 
       assert.equal(deepening?.failure?.code, "route_replay_report_ineligible");
       assert.match(deepening?.failure?.message ?? "", /not eligible for IFS/u);
       assert.ok(deepening?.validationIssues?.some((issue) => issue.code === "route_replay_stage_packet_mismatch"));
+      const attempts = await readPwrp71QualificationAttempts(run);
+      assert.equal(attempts.length, 6, "only the eligible MAP report reaches the complete guarded pipeline");
+      assert.ok(attempts.every(attempt => attempt.request.schemaName.startsWith("patternwork_map_")));
     });
   } finally { await removeWorkspaceTestRoot(parent); }
 });

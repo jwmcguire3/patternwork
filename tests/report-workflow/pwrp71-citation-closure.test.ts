@@ -1,3 +1,4 @@
+import { syntheticCompiledBindings } from "./helpers/pwrp71-lowlevel-bindings.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -43,6 +44,7 @@ function makeDraft(release: string, packetValue: JsonObject, options: { wrongDer
     claim("derived", ["obs-b"], [], options.missing ? ["not-there"] : options.cycle ? ["derived"] : ["middle"], ["occ-closure"]),
   ];
   return {
+    ...syntheticCompiledBindings,
     report_release: release, release_id: p.release_id as string, snapshot_id: p.snapshot_id as string, evidence_sha256: p.content_sha256 as string, report_type: "MAP", title: "A reported moment", title_claim_ids: [], content_status: "complete",
     sections: [{ id: "section-1", heading: "One moment", text: "The response was noticed.", claim_ids: ["leaf-a", "leaf-b", "middle", "derived"] }], claims,
     name_registry: [], relationships: [], reflection_questions: [],

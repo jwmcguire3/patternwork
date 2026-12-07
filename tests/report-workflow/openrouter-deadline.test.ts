@@ -64,9 +64,26 @@ test("the constructor applies the explicit timeout environment to the actual req
  await assert.rejects(client.generate(request),(error:unknown)=>error instanceof OpenRouterTransportError&&error.kind==="timeout"&&error.message.includes("15 ms"));
 });
 
-for(const status of[200,400])test(`full-request timer is cleared after a prompt HTTP ${status} body error`,async()=>{
+for(const status of[200,400])test(`terminal HTTP ${status} body errors cancel the deadline and abort transport cleanup`,async(t)=>{
+ const originalSetTimeout=globalThis.setTimeout;
+ const originalClearTimeout=globalThis.clearTimeout;
+ const deadlines:ReturnType<typeof setTimeout>[]=[];
+ const cleared:ReturnType<typeof setTimeout>[]=[];
+ t.mock.method(globalThis,"setTimeout",((...args:Parameters<typeof setTimeout>)=>{
+  const timer=originalSetTimeout(...args);if(args[1]===15)deadlines.push(timer);return timer;
+ }) as typeof setTimeout);
+ t.mock.method(globalThis,"clearTimeout",((timer:ReturnType<typeof setTimeout>)=>{
+  cleared.push(timer);return originalClearTimeout(timer);
+ }) as typeof clearTimeout);
  let signal:AbortSignal|undefined;
- const client=new OpenRouterClient({apiKey:"offline-test",timeoutMs:15,privacyIdentityContext:REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT,fetch:async(_url,init)=>{signal=init!.signal!;return status===200?new Response("invalid envelope",{status}):Response.json({error:{message:"offline request rejected"}},{status});}});
- await assert.rejects(client.generate(request),(error:unknown)=>error instanceof OpenRouterTransportError&&error.kind===(status===200?"protocol":"client_error"));
- await new Promise(resolve=>setTimeout(resolve,30));assert.equal(signal?.aborted,false);
+ let aborts=0;
+ const client=new OpenRouterClient({apiKey:"offline-test",timeoutMs:15,privacyIdentityContext:REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT,fetch:async(_url,init)=>{
+  signal=init!.signal!;signal.addEventListener("abort",()=>{aborts++;});
+  return status===200?new Response("invalid envelope",{status}):Response.json({error:{message:"offline request rejected"}},{status});
+ }});
+ await assert.rejects(client.generate(request),(error:unknown)=>error instanceof OpenRouterTransportError&&error.kind===(status===200?"protocol":"client_error")&&!error.retryable);
+ assert.equal(signal?.aborted,true,"terminal errors abort the remaining transport work");
+ assert.equal(aborts,1);
+ assert.equal(deadlines.length,1);
+ assert.ok(cleared.includes(deadlines[0]),"the request deadline is explicitly canceled on the error path");
 });

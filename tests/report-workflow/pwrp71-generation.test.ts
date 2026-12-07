@@ -9,8 +9,8 @@ import type { JsonObject } from "../../lib/question-engine/types.ts";
 import { UNQUALIFIED_MOCK_MODEL_POLICY } from "../../lib/server/openrouter/policy.ts";
 import type { OpenRouterGenerationRequest, OpenRouterTransport, OpenRouterUsage, ProviderPrivacyIdentityContext } from "../../lib/server/openrouter/types.ts";
 import { preparePwrp71Request } from "../../lib/server/reports/pwrp71-adapter.ts";
-import { generateCanonicalReport, PWRP71_REPAIR_STRATEGY_VERSION } from "../../lib/server/reports/generator.ts";
-import { constrainPwrp71ReferenceSchema } from "../../lib/server/reports/pwrp71-reference-schema.ts";
+import { generateCanonicalReport, type GenerateCanonicalReportOptions } from "../../lib/server/reports/generator.ts";
+import { reviewAuthoringSchema, validatePwrp71Review } from "../../lib/server/reports/pwrp71-review.ts";
 import { derivePwrp71Citations } from "../../lib/server/reports/pwrp71-citation-derivation.ts";
 import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 import type { Pwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
@@ -96,479 +96,298 @@ async function fixture(reportType: "MAP" | "IFS" = "MAP") {
   return { questionSource, reportSource, packet: packet as JsonObject, request: prepared.value, draft };
 }
 
-function mockProvider(outputs: readonly { readonly output: JsonObject; readonly finishReason?: string }[], onCall?: (request: OpenRouterGenerationRequest, identityContext?: ProviderPrivacyIdentityContext) => void): OpenRouterTransport {
-  let index = 0;
-  return {
-    async generate(request, identityContext) {
-      onCall?.(request, identityContext);
-      const next = outputs[index++];
-      if (!next) throw new Error("Unexpected provider call.");
-      return { ok: true, output: next.output, usage, ...(next.finishReason === undefined ? {} : { finishReason: next.finishReason }) };
-    },
-  };
+// Deterministic fixtures exercise dispatch and binding contracts, not semantic quality.
+type Row = Record<string, any>;
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+const requestData = (request: OpenRouterGenerationRequest): Row => JSON.parse(request.prompt.slice(request.prompt.lastIndexOf("\n\n") + 2));
+function formulation(value: Fixture): JsonObject {
+  const claim = structuredClone((value.draft.claims as JsonObject[])[0]) as Row;
+  claim.direct_evidence_ids = claim.evidence_ids;
+  claim.direct_counterevidence_ids = claim.counterevidence_ids;
+  delete claim.evidence_ids; delete claim.counterevidence_ids;
+  delete claim.scope.occurrence_ids; delete claim.scope.person_ids;
+  return { claims: [claim], name_registry: [], relationships: [],
+    units: [{ id: "U1", kind: "pattern", statement: "A response was noticed in a recalled moment.",
+      applicability: "In the recalled work situation.", claim_ids: ["claim-1"], entity_ids: [], importance: "core", delivery: "develop" }],
+    central_tensions: [], selected_unit_ids: ["U1"], exile_assessments: [], alternatives: [], layer_references: [] };
+}
+function narrative(text = "The response was noticed."): JsonObject {
+  return { title: "A reported moment", title_unit_ids: ["U1"], formulation_requests: [],
+    sections: [{ id: "section-1", heading: "One moment", paragraphs: [{ text, unit_ids: ["U1"] }] }] };
+}
+function review(value: Fixture, data: Row, verdict: "accept" | "revise" = "accept"): JsonObject {
+  const output = structuralReviewFixture({draft: data.draft, packet: value.packet, source: value.reportSource, verdict,
+    issues: verdict === "accept" ? [] : [{ id: "issue-1", category: "voice", claim_ids: [], section_ids: ["section-1"],
+      name_ids: [], relationship_ids: [], evidence_ids: [], reason: "The central meaning needs development.",
+      requested_change: "Develop the supplied distinction within its reported scope.", repair_owner: "narrative",
+      material_state: "available_in_writer_view", unit_ids: ["U1"], editorial_dimensions: ["psychological_development"],
+      reader_impact: "The reader cannot understand the approved mechanism from the undeveloped paragraph." }] }) as Row;
+  output.reviewed_formulation_sha256 = data.reviewed_formulation_sha256;
+  output.revision_target = verdict === "accept" ? "none" : "narrative";
+  output.narrative_tasks = verdict === "accept" ? [] : [{ issue_ids: ["issue-1"], action: "develop_logic", section_ids: ["section-1"],
+    unit_ids: ["U1"], passages: [{anchor_id: "s1:p1"}], problem: "The supplied meaning is not developed.",
+    edit_instruction: "Develop noticing the response within the recalled situation.",
+    meaning_basis: [{unit_id: "U1", field: "statement"}, {unit_id: "U1", field: "applicability"}] }];
+  const dimensions = ["recognizable_opening", "distinctive_throughline", "human_names", "psychological_development", "emotional_specificity", "cumulative_structure", "plain_language", "nonrepetition", "grounded_possibility"];
+  output.editorial_assessment = Object.fromEntries(dimensions.map(dimension => [dimension, {
+    status: dimension === "human_names" ? "not_applicable" : "pass", repair_owner: "none",
+    anchors: [{anchor_id: "s1:p1"}], rationale: "Deterministic contract fixture." }]));
+  if (verdict === "revise") output.editorial_assessment.psychological_development = {
+    ...output.editorial_assessment.psychological_development, status: "revise", repair_owner: "narrative" };
+  return output as JsonObject;
+}
+function respond(value: Fixture, request: OpenRouterGenerationRequest): JsonObject {
+  const data = requestData(request);
+  if (request.schemaName.endsWith("_formulation_7")) return formulation(value);
+  if (request.schemaName.endsWith("_boundary_1")) return { inspected_input_sha256: data.inspected_input_sha256, verdict: "accept",
+    coverage: data.inventory.map((item: Row) => ({...item, status: item.path.startsWith("$/presentation_brief/") ? "editorial_guidance" : "reader_meaning"})), issues: [] };
+  if (request.schemaName.endsWith("_presentation_2")) return {
+    portrait_account: {text: "A response was noticed within the recalled work situation.", unit_ids: ["U1"]},
+    movements: [{reader_gain: "Recognize the reported response.", approach: "Develop the reported awareness within that situation.", unit_ids: ["U1"]}], formulation_requests: [] };
+  if (request.schemaName.endsWith("_narrative_4")) return narrative();
+  assert.equal(request.schemaName, "patternwork_map_pwrp71_review_candidate_9");
+  return review(value, data);
+}
+function provider(value: Fixture, override?: (request: OpenRouterGenerationRequest) => JsonObject | undefined,
+  onCall?: (request: OpenRouterGenerationRequest, identity?: ProviderPrivacyIdentityContext) => void,
+  chargedUsage = usage, finishReason = "stop"): OpenRouterTransport {
+  return { async generate(request, identity) {
+    onCall?.(request, identity);
+    return {ok: true, output: override?.(request) ?? respond(value, request), usage: chargedUsage, finishReason};
+  } };
+}
+function options(value: Fixture, transport: OpenRouterTransport, extra: Partial<GenerateCanonicalReportOptions> = {}): GenerateCanonicalReportOptions {
+  return {reportType: value.request.binding.report_type, input: {}, packets: [value.packet], provider: transport,
+    invocationKey: "pwrp71-current-contract-test", spentMicros: 0, costCapMicros: 1_000_000,
+    modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY, contractVersion: "v7.1",
+    pwrp71: {request: value.request, packet: value.packet, source: value.reportSource, questionSource: value.questionSource}, ...extra};
+}
+const stageNames = ["formulation_7", "boundary_1", "presentation_2", "boundary_1", "narrative_4", "review_candidate_9"];
+function assertStages(requests: readonly OpenRouterGenerationRequest[], names = stageNames): void {
+  assert.deepEqual(requests.map(request => request.schemaName.replace("patternwork_map_pwrp71_", "")), names);
 }
 
-function reviewerOutput(draft: JsonObject, packet: JsonObject, source: Awaited<ReturnType<typeof loadPwrp71SourcePackage>>, verdict: "accept" | "revise", issues: JsonObject[] = []): JsonObject {
-  return structuralReviewFixture({draft,packet,source,verdict,issues});
-}
-
-function reviseIssue(): JsonObject {
-  return {
-    id: "review-issue-1", category: "voice", claim_ids: ["claim-1"], section_ids: ["section-1"],
-    name_ids: [], relationship_ids: [], evidence_ids: [], reason: "The wording overstates certainty.",
-    requested_change: "Keep the reported scope explicit.",
-  };
-}
-
-test("PWRP 7.1 uses the prepared prompt/schema and validates a complete stop response", async () => {
+test("PWRP 7.1 dispatches the current source-bound stages and preserves local-only identity context", async () => {
   const value = await fixture();
   const requests: OpenRouterGenerationRequest[] = [];
-  const localIdentityContext: ProviderPrivacyIdentityContext = { identityInventoryReviewed: true, accountIds: ["local-account-123"], emails: ["local@example.test"] };
-  const observedIdentityContexts: Array<ProviderPrivacyIdentityContext | undefined> = [];
-  const result = await generateCanonicalReport({
-    reportType: "MAP", input: {}, packets: [value.packet], provider: mockProvider([
-      { output: value.draft, finishReason: "stop" },
-      { output: reviewerOutput(value.draft, value.packet, value.reportSource, "accept"), finishReason: "stop" },
-    ], (request, identityContext) => { requests.push(request); observedIdentityContexts.push(identityContext); }),
-    invocationKey: "pwrp71-stop", spentMicros: 0, costCapMicros: 1_000_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", privacyIdentityContext: localIdentityContext,
-    workspaceRoot: path.join(process.cwd(), ".codex-temp", "not-a-question-source-root"),
-    pwrp71: { request: value.request, packet: value.packet, source: value.reportSource, questionSource: value.questionSource },
-  });
-  assert.equal(result.ok, true, result.ok ? undefined : JSON.stringify(result.failure));
-  if (!result.ok) return;
-  assert.equal(result.value.artifact.artifact_type, "pwrp71_report");
-  assert.equal(requests.length, 2);
-  assert.deepEqual(observedIdentityContexts, [localIdentityContext, localIdentityContext]);
-  assert.equal(JSON.stringify(requests).includes("local-account-123"), false);
-  assert.equal(JSON.stringify(requests).includes("local@example.test"), false);
-  assert.equal(requests[0].system, value.request.system);
-  assert.ok(requests.every(request => request.system.includes(value.reportSource.constructGuide)), "the active construct guide must reach writer and reviewer");
-  assert.equal(requests[1].schemaName, "patternwork_map_pwrp71_review_candidate_3");
-  assert.ok((requests[1].schema.required as string[]).includes("explanatory_assessment"));
-  assert.ok((requests[1].schema.required as string[]).includes("synthesis_opportunity"));
-  assert.deepEqual(requests[0].schema, constrainPwrp71ReferenceSchema(value.request.response_schema, value.packet));
-  assert.equal(requests[0].schemaName, "patternwork_map_pwrp71_candidate_1");
-  assert.match(requests[0].prompt, /PWRP-7\.1\.0-candidate\.1/u);
-  for (const request of requests) {
-    assert.match(request.prompt, /authored_question_context/u);
-    assert.match(request.prompt, /pwrp71-authored-question-context-v7/u);
-    assert.match(request.prompt, /Use authored question and option text to establish what was reported/u);
-    assert.match(request.prompt, /receipt of requested support, or an effect caused by the response/u);
-    assert.match(request.prompt, /compare explicitly reported conditions that let responses stop across sampled situations/u);
-    const question = value.questionSource.questionBank.items.find((item) => item.id === "D65")!;
-    assert.ok(request.prompt.includes(JSON.stringify(question.prompt)), "Writer and reviewer receive the full authored question wording.");
-  }
-  assert.ok(requests[1].system.includes(value.reportSource.prompts.reviewer));
-  assert.deepEqual(requests[1].schema, value.reportSource.schemas.reportReview);
-  assert.equal(requests[1].schemaName, "patternwork_map_pwrp71_review_candidate_3");
+  const identities: Array<ProviderPrivacyIdentityContext | undefined> = [];
+  const identity: ProviderPrivacyIdentityContext = {identityInventoryReviewed: true, accountIds: ["local-account-123"], emails: ["local@example.test"]};
+  const generated = await generateCanonicalReport(options(value, provider(value, undefined, (request, context) => {
+    requests.push(request); identities.push(context);
+  }), {privacyIdentityContext: identity, workspaceRoot: path.join(process.cwd(), ".codex-temp", "not-a-question-source-root")}));
+  assert.equal(generated.ok, true, JSON.stringify(generated));
+  if (!generated.ok) return;
+  assert.equal(generated.value.artifact.artifact_type, "pwrp71_report");
+  assertStages(requests);
+  assert.deepEqual(identities, requests.map(() => identity));
+  assert.doesNotMatch(JSON.stringify(requests), /local-account-123|local@example\.test/u);
+  const analyst = requestData(requests[0]);
+  assert.equal(analyst.source.authored_question_context.context_version, "pwrp71-authored-question-context-v7");
+  const question = value.questionSource.questionBank.items.find(item => item.id === "D65")!;
+  assert.ok(JSON.stringify(analyst).includes(JSON.stringify(question.prompt)));
+  assert.ok(requests[0].system.includes(value.reportSource.prompts.formulation));
+  assert.ok(requests[5].system.includes(value.reportSource.prompts.reviewer));
+  const reviewSchema = value.reportSource.schemas.reportReview;
+  assert.equal(typeof reviewSchema, "object");
+  if (typeof reviewSchema !== "object") throw new Error("Expected a review object schema.");
+  assert.deepEqual(requests[5].schema, reviewAuthoringSchema(reviewSchema));
+  assert.ok((requests[5].schema.required as string[]).includes("editorial_assessment"));
+  assert.ok((requests[0].schema.required as string[]).includes("units"));
+  assert.ok((requests[4].schema.required as string[]).includes("sections"));
+  assert.ok(requests.every(request => request.schemaName !== "patternwork_map_pwrp71_candidate_1"));
 });
 
 test("PWRP 7.1 fails closed on a length finish reason without attempting repair", async () => {
-  const value = await fixture();
-  let calls = 0;
-  const result = await generateCanonicalReport({
-    reportType: "MAP", input: {}, packets: [value.packet], provider: mockProvider([{ output: value.draft, finishReason: "length" }], () => { calls += 1; }),
-    invocationKey: "pwrp71-length", spentMicros: 0, costCapMicros: 1_000_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-  });
+  const value = await fixture(); let calls = 0;
+  const result = await generateCanonicalReport(options(value, provider(value, undefined, () => {calls++;}, usage, "length")));
   assert.equal(result.ok, false);
-  if (!result.ok) assert.equal(result.failure.code, "incomplete_generation");
+  if (!result.ok) assert.equal(result.failure.code, "incomplete_or_failed_formulation");
   assert.equal(calls, 1);
 });
 
 test("PWRP 7.1 rejects unresolved authored question context before transport", async () => {
-  const value = await fixture();
-  let calls = 0;
-  const invalidSource = { ...value.questionSource, sourceManifestSha256: "0".repeat(64) } as typeof value.questionSource;
-  const result = await generateCanonicalReport({
-    reportType: "MAP", input: {}, packets: [value.packet],
-    provider: mockProvider([], () => { calls += 1; }),
-    invocationKey: "pwrp71-bad-question-context", spentMicros: 0, costCapMicros: 1_000_000,
-    modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY, contractVersion: "v7.1",
-    pwrp71: { request: value.request, packet: value.packet, source: value.reportSource, questionSource: invalidSource },
-  });
+  const value = await fixture(); let calls = 0;
+  const result = await generateCanonicalReport(options(value, provider(value, undefined, () => {calls++;}), {
+    pwrp71: {request: value.request, packet: value.packet, source: value.reportSource,
+      questionSource: {...value.questionSource, sourceManifestSha256: "0".repeat(64)} as typeof value.questionSource} }));
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.failure.code, "pwrp71_question_context_binding");
   assert.equal(calls, 0);
 });
 
-test("PWRP 7.1 repair uses its authored repair contract and keeps the prepared source view", async () => {
-  const value = await fixture();
-  const requests: OpenRouterGenerationRequest[] = [];
-  let calls = 0;
-  const provider: OpenRouterTransport = {
-    async generate(request) {
-      requests.push(request);
-      calls += 1;
-      const outputs = [
-        {},
-        value.draft,
-        reviewerOutput(value.draft, value.packet, value.reportSource, "accept"),
-      ];
-      return { ok: true, output: outputs[calls - 1], usage, finishReason: "stop" };
-    },
-  };
-  const result = await generateCanonicalReport({
-    reportType: "MAP", input: {}, packets: [value.packet], provider,
-    invocationKey: "pwrp71-repair", spentMicros: 0, costCapMicros: 1_000_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-  });
-  assert.equal(result.ok, true, result.ok ? undefined : JSON.stringify(result.failure));
-  assert.equal(requests.length, 3);
-  assert.ok(requests.every(request => request.prompt.includes("pwrp71-authored-question-context-v7") && request.prompt.includes("receipt of requested support, or an effect caused by the response") && request.prompt.includes("compare explicitly reported conditions that let responses stop across sampled situations")), "initial generation, structural repair, and reviewer receive the same outcome and stop-condition rules");
-  assert.equal(requests[0].system, value.request.system);
-  assert.equal(requests[1].system, `${value.request.system}\n\n${value.reportSource.prompts.repair}`);
-  assert.match(requests[1].prompt, /validator_feedback/u);
-  assert.match(requests[1].prompt, /PWRP-7\.1\.0-candidate\.1/u);
-  assert.ok(requests[2].system.includes(value.reportSource.prompts.reviewer));
+test("PWRP 7.1 formulation correction uses current source and bounded validator feedback before fresh gates", async () => {
+  const value = await fixture(); const requests: OpenRouterGenerationRequest[] = []; let forms = 0;
+  const result = await generateCanonicalReport(options(value, provider(value, request => {
+    if (request.schemaName.endsWith("_formulation_7") && ++forms === 1) return {};
+  }, request => {requests.push(request);} )));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assertStages(requests, ["formulation_7", ...stageNames]);
+  const repair = requestData(requests[1]);
+  assert.ok(repair.validator_feedback.length);
+  assert.deepEqual(repair.source, requestData(requests[0]).source);
+  assert.ok(requests[1].idempotencyKey.includes(":repair:"));
+  assert.equal(requests.filter(request => request.schemaName.endsWith("_formulation_7")).length, 2);
 });
 
-test("PWRP 7.1 reviewer revise gets one repair and a fresh review bound to the replacement", async () => {
-  const value = await fixture();
-  const replacement = structuredClone(value.draft) as Record<string, unknown>;
-  (replacement.sections as Record<string, unknown>[])[0].text = "The respondent reported noticing a reaction.";
-  const revisedDraft = replacement as JsonObject;
-  const outputs = [
-    { output: value.draft, finishReason: "stop" },
-    { output: reviewerOutput(value.draft, value.packet, value.reportSource, "revise", [reviseIssue()]), finishReason: "stop" },
-    { output: revisedDraft, finishReason: "stop" },
-    { output: reviewerOutput(revisedDraft, value.packet, value.reportSource, "accept"), finishReason: "stop" },
-  ];
-  const requests: OpenRouterGenerationRequest[] = [];
-  const validations: { readonly attemptId: string; readonly ok: boolean }[] = [];
-  const result = await generateCanonicalReport({
-    reportType: "MAP", input: {}, packets: [value.packet], provider: mockProvider(outputs, (request) => { requests.push(request); }),
-    invocationKey: "pwrp71-revise-fresh-review", spentMicros: 0, costCapMicros: 1_000_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-    onPwrp71Event: (event) => { if (event.type === "draft_validation") validations.push({ attemptId: event.attemptId, ok: event.ok }); },
-  });
-  assert.equal(result.ok, true, result.ok ? undefined : JSON.stringify(result.failure));
+test("PWRP 7.1 reviewer revise gates one replacement narrative and freshly reviews the exact replacement", async () => {
+  const value = await fixture(); const requests: OpenRouterGenerationRequest[] = []; const validations: Row[] = [];
+  let reviews = 0, narratives = 0;
+  const result = await generateCanonicalReport(options(value, provider(value, request => {
+    if (request.schemaName.endsWith("_narrative_4")) return narrative(++narratives === 1 ? "The response was noticed." : "The respondent reported noticing a reaction.");
+    if (request.schemaName.endsWith("review_candidate_9")) return review(value, requestData(request), ++reviews === 1 ? "revise" : "accept");
+  }, request => {requests.push(request);}), {onPwrp71Event: event => {if (event.type === "draft_validation") validations.push(event);}}));
+  assert.equal(result.ok, true, JSON.stringify(result));
   if (!result.ok) return;
-  const acceptedDraft = (result.value.artifact as Record<string, unknown>).draft as Record<string, unknown>;
-  assert.equal(((acceptedDraft.sections as Record<string, unknown>[])[0]).text, ((revisedDraft.sections as Record<string, unknown>[])[0]).text);
-  assert.equal(requests.length, 4);
-  assert.ok(requests.every(request => request.prompt.includes("pwrp71-authored-question-context-v7") && request.prompt.includes("receipt of requested support, or an effect caused by the response") && request.prompt.includes("compare explicitly reported conditions that let responses stop across sampled situations")), "semantic repair and its fresh review retain the current outcome and stop-condition rules");
-  assert.equal(validations.length, 2, "both initial and reviewer-requested replacement drafts retain their validation receipts");
-  assert.deepEqual(validations.map((entry) => [entry.attemptId.split(":").at(-3), entry.ok]), [["initial", true], ["repair", true]]);
-  assert.equal(requests[2].system, `${value.request.system}\n\n${value.reportSource.prompts.repair}`);
-  assert.ok(requests[3].system.includes(value.reportSource.prompts.reviewer));
-  assert.deepEqual(requests[3].schema, value.reportSource.schemas.reportReview);
+  assertStages(requests, [...stageNames, "boundary_1", "presentation_2", "boundary_1", "narrative_4", "review_candidate_9"]);
+  const draft = (result.value.artifact as Row).draft;
+  assert.equal(draft.sections[0].text, "The respondent reported noticing a reaction.");
+  assert.deepEqual(validations.map(event => event.ok), [true, true]);
+  assert.equal(requestData(requests.at(-1)!).reviewed_draft_sha256, hash(draft));
+  const repair = requestData(requests[9]);
+  assert.ok(repair.editorial_feedback);
+  assert.ok(requests[9].idempotencyKey.includes(":repair:"));
+  assert.ok(requests[10].idempotencyKey.includes(":review_after_repair:"));
 });
 
-test("PWRP 7.1 rejects a stale review after the draft has been repaired", async () => {
-  const value = await fixture();
-  const replacement = structuredClone(value.draft) as Record<string, unknown>;
-  (replacement.sections as Record<string, unknown>[])[0].text = "Replacement wording bound to a new draft hash.";
-  const revisedDraft = replacement as JsonObject;
-  const outputs = [
-    { output: value.draft, finishReason: "stop" },
-    { output: reviewerOutput(value.draft, value.packet, value.reportSource, "revise", [reviseIssue()]), finishReason: "stop" },
-    { output: revisedDraft, finishReason: "stop" },
-    { output: reviewerOutput(value.draft, value.packet, value.reportSource, "accept"), finishReason: "stop" },
-  ];
+test("PWRP 7.1 rejects a sealed stale review receipt against the repaired narrative", async () => {
+  const value = await fixture(); const requests: OpenRouterGenerationRequest[] = [];
+  const receipts: JsonObject[] = []; let narratives = 0, reviews = 0;
+  const result = await generateCanonicalReport(options(value, provider(value, request => {
+    if (request.schemaName.endsWith("_narrative_4")) return narrative(++narratives === 1 ? "The response was noticed." : "Replacement wording bound to a new draft hash.");
+    if (request.schemaName.endsWith("review_candidate_9")) return review(value, requestData(request), ++reviews === 1 ? "revise" : "accept");
+  }, request => {requests.push(request);}), {onPwrp71Event: event => {
+    if (event.type === "review_receipt") receipts.push(event.receipt);
+  }}));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (!result.ok) return;
+  assertStages(requests, [...stageNames, "boundary_1", "presentation_2", "boundary_1", "narrative_4", "review_candidate_9"]);
+  assert.equal(receipts.length, 2);
+  const stale = validatePwrp71Review({value: (receipts[0] as Row).review, artifact: result.value.artifact as any,
+    packet: value.packet, source: value.reportSource});
+  assert.equal(stale.ok, false);
+  if (!stale.ok) assert.ok(stale.issues.some(issue => issue.code === "review_binding"));
+  assert.notEqual((receipts[0] as Row).reviewed_draft_sha256, (receipts[1] as Row).reviewed_draft_sha256);
+});
+
+function legacyContinuation(value: Fixture) {
+  const previousReview = structuralReviewFixture({draft: value.draft, packet: value.packet, source: value.reportSource, verdict: "revise"});
+  return {previousDraft: value.draft, previousReview, sourceRunBindingSha256: "a".repeat(64),
+    sourceDraftSha256: hash(value.draft), sourceReviewSha256: hash(previousReview), sourceDraftAttemptId: "saved-draft", sourceReviewAttemptId: "saved-review"};
+}
+async function assertRecoveryBlocked(value: Fixture, extra: Partial<GenerateCanonicalReportOptions>) {
   let calls = 0;
-  const result = await generateCanonicalReport({
-    reportType: "MAP", input: {}, packets: [value.packet], provider: mockProvider(outputs, () => { calls += 1; }),
-    invocationKey: "pwrp71-stale-review", spentMicros: 0, costCapMicros: 1_000_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-  });
+  const result = await generateCanonicalReport(options(value, provider(value, undefined, () => {calls++;}), extra));
   assert.equal(result.ok, false);
   if (!result.ok) {
-    assert.equal(result.failure.code, "review_validation_failed");
-    assert.ok(result.failure.issues.some((entry) => entry.code === "review_binding"));
+    assert.equal(result.failure.code, value.request.binding.report_type === "IFS" ? "ifs_fresh_source_required" : "legacy_recovery_requires_migration");
+    assert.deepEqual(result.failure.usages, []);
+    assert.equal(result.failure.retryable, false);
   }
-  assert.equal(calls, 4);
-});
-
-test("IFS continuation supplies actionable feedback and current references to repair and fresh review", async () => {
-  const value = await fixture("IFS");
-  const previousDraft = structuredClone(value.draft);
-  previousDraft.name_registry = [{ name_id: "N1", name: "Signal checker", entity_kind: "descriptive_pattern", role: "descriptive_pattern", author_generated: true, supporting_claim_ids: ["claim-1"] }];
-  const issue = { ...reviseIssue(), name_ids: ["N1"], requested_change: "Introduce the retained Signal checker label in the bounded narrative." };
-  const priorReview = reviewerOutput(previousDraft, value.packet, value.reportSource, "revise", [issue]);
-  const replacement = structuredClone(previousDraft);
-  (replacement.sections as JsonObject[])[0].text = "Signal checker: the response was noticed within one recalled moment.";
-  const requests: OpenRouterGenerationRequest[] = [];
-  const result = await generateCanonicalReport({
-    reportType: "IFS", input: {}, packets: [value.packet], provider: mockProvider([
-      { output: replacement, finishReason: "stop" },
-      { output: reviewerOutput(replacement, value.packet, value.reportSource, "accept"), finishReason: "stop" },
-    ], request => { requests.push(request); }),
-    invocationKey: "ifs-current-feedback", spentMicros: 0, costCapMicros: 500_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-    continuation: { previousDraft, previousReview: priorReview, sourceRunBindingSha256: "a".repeat(64), sourceDraftSha256: hash(previousDraft), sourceReviewSha256: hash(priorReview), sourceDraftAttemptId: "source-draft", sourceReviewAttemptId: "source-review" },
-  });
-  assert.equal(result.ok, true, result.ok ? undefined : JSON.stringify(result.failure));
-  assert.equal(requests.length, 2, "one repair and a separate fresh review are required");
-  assert.ok(requests[0].prompt.includes(PWRP71_REPAIR_STRATEGY_VERSION));
-  assert.match(requests[0].prompt, /across_sampled_contexts/u);
-  assert.match(requests[0].prompt, /Requested report type is IFS/u);
-  assert.match(requests[0].system, /change the progression when a substantive omission or narrative problem requires it/u);
-  assert.ok(!requests[0].prompt.includes("without giving it common causal or organizing force"));
-  assert.match(requests[0].system, /Compare the before and after meanings/u);
-  assert.match(requests[0].system, /Remove or split a dependency that imports unrelated content/u);
-  const constrained = requests[0].schema as {
-    properties: { claims: { items: { properties: {
-      evidence_ids: { items: { enum: string[] } };
-      scope: { properties: { person_ids: { maxItems: number } } };
-    } } } };
-  };
-  assert.deepEqual(constrained.properties.claims.items.properties.evidence_ids.items.enum, (value.packet.observations as JsonObject[]).map(row=>row.id));
-  assert.equal(constrained.properties.claims.items.properties.scope.properties.person_ids.maxItems,0);
-  const repairPayloads = requests[0].prompt.split("\n\n").filter(part => part.startsWith("{")).map(part => JSON.parse(part));
-  const feedback = repairPayloads.find(payload => Array.isArray(payload.validator_feedback));
-  assert.equal(feedback.validator_feedback.length, 0, "semantic issues are not duplicated as validator failures");
-  assert.equal(feedback.semantic_review.issues[0].category, "voice");
-  assert.equal(feedback.semantic_review.issues[0].requested_change, issue.requested_change);
-  assert.deepEqual(feedback.semantic_review, priorReview, "the saved review is supplied unchanged");
-  assert.deepEqual(feedback.current_draft_references.claims[0].evidence_ids, (previousDraft.claims as JsonObject[])[0].evidence_ids);
-  assert.deepEqual(feedback.current_draft_references.named_entities[0].section_ids_with_literal_label, []);
-  const freshInput = JSON.parse(requests[1].prompt.split("\n\n").at(-1)!);
-  assert.equal(freshInput.reviewed_draft_sha256, hash(replacement));
-  assert.deepEqual(freshInput.current_draft_references.named_entities[0].section_ids_with_literal_label, ["section-1"]);
-  assert.equal(freshInput.current_observation_count, 1);
-});
-
-test("IFS continuation refuses a mismatched review seed before transport", async () => {
-  const value = await fixture("IFS");
-  const priorReview = reviewerOutput(value.draft, value.packet, value.reportSource, "revise", [reviseIssue()]);
-  let calls = 0;
-  const result = await generateCanonicalReport({
-    reportType: "IFS", input: {}, packets: [value.packet], provider: mockProvider([], () => { calls += 1; }),
-    invocationKey: "ifs-stale-seed", spentMicros: 0, costCapMicros: 500_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-    continuation: { previousDraft: value.draft, previousReview: priorReview, sourceRunBindingSha256: "a".repeat(64), sourceDraftSha256: hash(value.draft), sourceReviewSha256: "b".repeat(64), sourceDraftAttemptId: "source-draft", sourceReviewAttemptId: "source-review" },
-  });
-  assert.equal(result.ok, false);
-  if (!result.ok) assert.equal(result.failure.code, "continuation_review_binding");
   assert.equal(calls, 0);
-});
+}
 
-test("a continuation follows the actual issue while preserving adequate narrative", async () => {
-  const value=await fixture("IFS");
-  const priorReview=reviewerOutput(value.draft,value.packet,value.reportSource,"revise",[{...reviseIssue(),category:"overreach",requested_change:"Narrow the reviewed assertion."}]);
-  const requests:OpenRouterGenerationRequest[]=[];
-  const result=await generateCanonicalReport({reportType:"IFS",input:{},packets:[value.packet],contractVersion:"v7.1",pwrp71:{request:value.request,packet:value.packet,source:value.reportSource},modelPolicy:UNQUALIFIED_MOCK_MODEL_POLICY,invocationKey:"local-repair",spentMicros:0,costCapMicros:450000,continuation:{previousDraft:value.draft,previousReview:priorReview,sourceRunBindingSha256:"a".repeat(64),sourceDraftSha256:hash(value.draft),sourceReviewSha256:hash(priorReview),sourceDraftAttemptId:"source-draft",sourceReviewAttemptId:"source-review"},provider:mockProvider([{output:value.draft,finishReason:"stop"},{output:reviewerOutput(value.draft,value.packet,value.reportSource,"accept"),finishReason:"stop"}],request=>{requests.push(request);})});
-  assert.equal(result.ok,true,result.ok?undefined:JSON.stringify(result.failure));
-  assert.match(requests[0].system,/Prefer a local repair when it resolves the actual issue/u);
-  assert.ok(!requests[0].prompt.includes("PARAGRAPH CONSTRUCTION PLAN"));
-  assert.equal(requests.length,2);
-});
-
-test("continuation gets at most one structural correction before a fresh review", async () => {
+test("IFS rejects a historical continuation before dispatching a repair or review", async () => {
   const value = await fixture("IFS");
-  const review = reviewerOutput(value.draft,value.packet,value.reportSource,"revise",[reviseIssue()]);
-  const continuation = {previousDraft:value.draft,previousReview:review,sourceRunBindingSha256:"a".repeat(64),sourceDraftSha256:hash(value.draft),sourceReviewSha256:hash(review),sourceDraftAttemptId:"saved-draft",sourceReviewAttemptId:"saved-review"};
-  const invalid = {...value.draft, report_type:"MAP"} as JsonObject;
-  for(const succeeds of [true,false]) {
-    const requests:OpenRouterGenerationRequest[]=[];
-    const events:unknown[]=[];
-    const generated=await generateCanonicalReport({reportType:"IFS",input:{},packets:[value.packet],contractVersion:"v7.1",pwrp71:{request:value.request,packet:value.packet,source:value.reportSource},modelPolicy:UNQUALIFIED_MOCK_MODEL_POLICY,invocationKey:`bounded-structure-${succeeds}`,spentMicros:0,costCapMicros:450000,continuation,continuationStructuralRepair:true,onPwrp71Event:event=>{events.push(event);},provider:mockProvider([{output:invalid,finishReason:"stop"},{output:succeeds?value.draft:invalid,finishReason:"stop"},...(succeeds?[{output:reviewerOutput(value.draft,value.packet,value.reportSource,"accept"),finishReason:"stop"}]:[])],request=>{requests.push(request);})});
-    assert.equal(generated.ok,succeeds);
-    assert.equal(requests.length,succeeds?3:2);
-    assert.match(requests[1].prompt,/BOUNDED STRUCTURAL CORRECTION/u);
-    assert.match(requests[1].prompt,/reference_inventory/u);
-    assert.match(requests[1].system,/Keep internal IDs, response codes, source mechanics, and review language out of reader prose/u);
-    assert.equal(events.filter(event=>(event as {type:string}).type==="repair_decision").length,1);
-    if(succeeds)assert.match(requests[2].idempotencyKey,/:review_after_repair:.*:attempt-3$/u);
-    else assert.ok(requests.every(request=>!request.schemaName.includes("_review_")));
+  await assertRecoveryBlocked(value, {continuation: legacyContinuation(value)});
+});
+test("IFS rejects even a mismatched historical review seed before transport", async () => {
+  const value = await fixture("IFS");
+  await assertRecoveryBlocked(value, {continuation: {...legacyContinuation(value), sourceReviewSha256: "b".repeat(64)}});
+});
+test("formulation-first reports reject combined-writer continuation and review retry seeds", async () => {
+  const value = await fixture();
+  await assertRecoveryBlocked(value, {continuation: legacyContinuation(value)});
+  await assertRecoveryBlocked(value, {reviewRetry: {previousDraft: value.draft, sourceRunBindingSha256: "a".repeat(64),
+    sourceDraftSha256: hash(value.draft), sourceDraftAttemptId: "saved-draft", sourceReviewAttemptId: "saved-review", validationIssues: []}});
+});
+test("IFS structural-correction flags cannot revive historical continuation", async () => {
+  const value = await fixture("IFS");
+  await assertRecoveryBlocked(value, {continuation: legacyContinuation(value), continuationStructuralRepair: true});
+});
+
+test("retired citation-closure drafts cannot derive citations or dispatch recovery reviews", async () => {
+  for (const reportType of ["IFS", "MAP"] as const) {
+    const value = await fixture(reportType); const raw = structuredClone(value.draft);
+    const leaf = (raw.claims as JsonObject[])[0];
+    leaf.counterevidence_ids = [...leaf.evidence_ids as string[]];
+    (raw.claims as JsonObject[]).push({...structuredClone(leaf), id: "derived", depends_on_claim_ids: [String(leaf.id)], counterevidence_ids: []});
+    (raw.sections as JsonObject[])[0].claim_ids = [String(leaf.id), "derived"];
+    const saved = structuredClone(raw);
+    assert.throws(() => derivePwrp71Citations({value: raw, reportType, snapshotId: "snapshot-1", packet: value.packet, source: value.reportSource}), /Citation closure is unavailable/u);
+    assert.deepEqual(raw, saved);
+    await assertRecoveryBlocked(value, {citationClosure: {rawDraft: raw, sourceRunBindingSha256: "a".repeat(64), sourceDraftAttemptId: "saved-writer",
+      derivation: {normalization_version: "pwrp71-prior-citation-restoration-v1", raw_draft_sha256: hash(raw), normalized_draft_sha256: hash(raw), prior_draft_sha256: hash(raw), replacements: []}}});
   }
 });
-
-test("citation derivation makes exactly one fresh review and withholds non-accepts", async () => {
-  const value = await fixture("IFS");
-  const raw = structuredClone(value.draft);
-  const leaf = (raw.claims as JsonObject[])[0];
-  leaf.counterevidence_ids = [...leaf.evidence_ids as string[]];
-  const derived = structuredClone(leaf);
-  derived.id = "derived";
-  derived.depends_on_claim_ids = [String(leaf.id)];
-  derived.counterevidence_ids = [];
-  (raw.claims as JsonObject[]).push(derived);
-  (raw.sections as JsonObject[])[0].claim_ids = [String(leaf.id), "derived"];
-  const closed = derivePwrp71Citations({ value: raw, reportType: "IFS", snapshotId: "snapshot-1", packet: value.packet, source: value.reportSource });
-  const seed = { rawDraft: raw, sourceRunBindingSha256: "a".repeat(64), sourceDraftAttemptId: "saved-writer", derivation: closed.derivation };
-  for (const verdict of ["accept", "revise"] as const) {
-    let calls = 0;
-    const result = await generateCanonicalReport({
-      reportType: "IFS", input: {}, packets: [value.packet], contractVersion: "v7.1",
-      pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-      modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY, invocationKey: `closure-${verdict}`, spentMicros: 0, costCapMicros: 150_000, citationClosure: seed,
-      provider: mockProvider([{ output: reviewerOutput(closed.artifact.draft, value.packet, value.reportSource, verdict, verdict === "revise" ? [reviseIssue()] : []), finishReason: "stop" }], request => {
-        calls++;
-        assert.match(request.schemaName, /_review_/u);
-        assert.match(request.prompt, /citation_derivation/u);
-        assert.match(request.system, /not semantic support/u);
-      }),
-    });
-    assert.equal(calls, 1);
-    assert.equal(result.ok, verdict === "accept");
-    if (result.ok) assert.deepEqual((result.value.artifact as { draft: JsonObject }).draft, closed.artifact.draft);
-  }
-  let calls = 0;
-  const changed = { ...seed, derivation: { ...seed.derivation, normalized_draft_sha256: "f".repeat(64) } };
-  const refused = await generateCanonicalReport({ reportType: "IFS", input: {}, packets: [value.packet], contractVersion: "v7.1", pwrp71: { request: value.request, packet: value.packet, source: value.reportSource }, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY, invocationKey: "tampered-closure", spentMicros: 0, costCapMicros: 150_000, citationClosure: changed, provider: mockProvider([], () => { calls++; }) });
-  assert.equal(refused.ok, false);
-  assert.equal(calls, 0);
-});
-
-test("prior citation restoration requires one unique character loss in an unchanged prior assertion", async () => {
-  const value = await fixture("IFS");
-  const prior = structuredClone(value.draft);
-  const claim = (prior.claims as JsonObject[])[0];
-  claim.counterevidence_ids = [...claim.evidence_ids as string[]];
-  const raw = structuredClone(prior), rawClaim = (raw.claims as JsonObject[])[0];
-  const correct = (claim.evidence_ids as string[])[0];
-  rawClaim.evidence_ids = [correct.slice(0, 5) + correct.slice(6)];
-  const input = { value: raw, previousDraft: prior, reportType: "IFS" as const, snapshotId: "snapshot-1", packet: value.packet, source: value.reportSource };
-  const saved = structuredClone(raw), restored = derivePwrp71Citations(input);
+test("retired prior-citation drafts fail closed without mutation or provider transport", async () => {
+  const value = await fixture("IFS"); const prior = structuredClone(value.draft), raw = structuredClone(prior);
+  const claim = (raw.claims as JsonObject[])[0]; const correct = (claim.evidence_ids as string[])[0];
+  claim.evidence_ids = [correct.slice(0, 5) + correct.slice(6)];
+  const saved = structuredClone(raw);
+  assert.throws(() => derivePwrp71Citations({value: raw, previousDraft: prior, reportType: "IFS", snapshotId: "snapshot-1", packet: value.packet, source: value.reportSource}), /Prior citation restoration is unavailable/u);
   assert.deepEqual(raw, saved);
-  assert.deepEqual(restored.artifact.draft, prior);
-  assert.equal(restored.derivation.normalization_version, "pwrp71-prior-citation-restoration-v1");
-  assert.deepEqual(derivePwrp71Citations(input), restored);
-  rawClaim.text = "Changed assertion.";
-  assert.throws(() => derivePwrp71Citations(input));
-  rawClaim.text = claim.text;
-  rawClaim.evidence_ids = ["unresolvable"];
-  assert.throws(() => derivePwrp71Citations(input));
+  await assertRecoveryBlocked(value, {citationClosure: {rawDraft: raw, sourceRunBindingSha256: "a".repeat(64), sourceDraftAttemptId: "saved-writer",
+    derivation: {normalization_version: "pwrp71-prior-citation-restoration-v1", raw_draft_sha256: hash(raw), normalized_draft_sha256: hash(prior), prior_draft_sha256: hash(prior), replacements: []}}});
 });
 
 test("PWRP 7.1 rejects mismatched source or packet bindings before provider call", async () => {
-  const value = await fixture();
-  let calls = 0;
-  const badRequest = {
-    ...value.request,
-    binding: { ...value.request.binding, evidence_sha256: "f".repeat(64) },
-  };
-  const result = await generateCanonicalReport({
-    reportType: "MAP", input: {}, packets: [value.packet], provider: mockProvider([{ output: value.draft, finishReason: "stop" }], () => { calls += 1; }),
-    invocationKey: "pwrp71-bad-binding", spentMicros: 0, costCapMicros: 1_000_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", pwrp71: { request: badRequest, packet: value.packet, source: value.reportSource },
-  });
-  assert.equal(result.ok, false);
-  if (!result.ok) assert.equal(result.failure.code, "pwrp71_generation_binding");
-  assert.equal(calls, 0);
-
-  const forgedSource = { ...value.reportSource, manifestSha256: "0".repeat(64) } as unknown as Pwrp71SourcePackage;
-  const badSource = await generateCanonicalReport({
-    reportType: "MAP", input: {}, packets: [value.packet], provider: mockProvider([{ output: value.draft, finishReason: "stop" }], () => { calls += 1; }),
-    invocationKey: "pwrp71-bad-source", spentMicros: 0, costCapMicros: 1_000_000, modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY,
-    contractVersion: "v7.1", pwrp71: { request: value.request, packet: value.packet, source: forgedSource },
-  });
-  assert.equal(badSource.ok, false);
-  if (!badSource.ok) assert.equal(badSource.failure.code, "pwrp71_generation_binding");
+  const value = await fixture(); let calls = 0;
+  const transport = provider(value, undefined, () => {calls++;});
+  for (const pwrp71 of [
+    {request: {...value.request, binding: {...value.request.binding, evidence_sha256: "f".repeat(64)}}, packet: value.packet, source: value.reportSource},
+    {request: value.request, packet: value.packet, source: {...value.reportSource, manifestSha256: "0".repeat(64)} as Pwrp71SourcePackage},
+  ]) {
+    const result = await generateCanonicalReport(options(value, transport, {pwrp71}));
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.failure.code, "pwrp71_generation_binding");
+  }
   assert.equal(calls, 0);
 });
 
-test("journal budget preflights initial, reviewer, and repair calls and blocks the unaffordable post-repair review", async () => {
-  const value = await fixture();
-  const replacementRecord = structuredClone(value.draft) as Record<string, unknown>;
-  (replacementRecord.sections as Record<string, unknown>[])[0].text = "The respondent described a bounded reaction.";
-  const replacement = replacementRecord as JsonObject;
-  const quote = maximumQuotedCallCostMicros({
-    model: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.model,
-    reasoningEffort: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.reasoningEffort,
-    system: value.request.system,
-    prompt: "budget bound sample",
-    schemaName: "budget_test",
-    schema: value.request.response_schema,
-    maxOutputTokens: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.maxOutputTokens,
-    idempotencyKey: "budget-bound-sample",
-  });
-  const chargedUsage: OpenRouterUsage = {
-    ...usage,
-    model: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.model,
-    costMicros: quote,
-  };
-  const responses = [
-    value.draft,
-    reviewerOutput(value.draft, value.packet, value.reportSource, "revise", [reviseIssue()]),
-    replacement,
-    reviewerOutput(replacement, value.packet, value.reportSource, "accept"),
-  ];
-  let dispatched = 0;
-  const transport: OpenRouterTransport = {
-    async generate() {
-      const output = responses[dispatched++];
-      if (!output) throw new Error("Unexpected mock dispatch.");
-      return { ok: true, output, usage: chargedUsage, finishReason: "stop" };
-    },
-  };
+async function withBudget(value: Fixture, slots: number, override: (request: OpenRouterGenerationRequest) => JsonObject | undefined,
+  check: (generated: Awaited<ReturnType<typeof generateCanonicalReport>>, requests: OpenRouterGenerationRequest[], records: Awaited<ReturnType<FileQualificationAttemptStore["list"]>>, quote: number) => void) {
+  const quote = maximumQuotedCallCostMicros({model: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.model, reasoningEffort: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.reasoningEffort,
+    system: value.request.system, prompt: "budget bound sample", schemaName: "budget_test", schema: value.request.response_schema,
+    maxOutputTokens: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.maxOutputTokens, idempotencyKey: "budget-bound-sample"});
+  const requests: OpenRouterGenerationRequest[] = [];
   const scratch = path.join(process.cwd(), ".codex-temp", "test-runs");
-  await mkdir(scratch, { recursive: true });
+  await mkdir(scratch, {recursive: true});
   const runDirectory = await mkdtemp(path.join(scratch, "pwrp71-budget-generator-"));
   try {
     const store = new FileQualificationAttemptStore(runDirectory);
-    const journal = new JournaledPwrp71Transport({
-      store,
-      transport,
-      maxCallCostMicros: quote,
-      aggregateCostCapMicros: quote * 3,
-      usageStatus: "reported",
-      privacyIdentityContext: REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT,
-    });
-    const generated = await generateCanonicalReport({
-      reportType: "MAP", input: {}, packets: [value.packet], provider: journal,
-      invocationKey: "pwrp71-budgeted-full-loop", spentMicros: 0, costCapMicros: quote * 3,
-      modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY, contractVersion: "v7.1",
-      pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-    });
-    assert.equal(generated.ok, false);
-    if (!generated.ok) assert.equal(generated.failure.code, "cost_cap_exceeded");
-    assert.equal(dispatched, 3, "initial, first review, and repair fit; the fresh post-repair review has zero dispatches");
-    const records = await store.list();
-    assert.equal(records.length, 3);
-    assert.deepEqual(records.map((record) => record.status), ["completed", "completed", "completed"]);
-    assert.deepEqual(records.map((record) => record.attemptId.split(":").slice(-3, -2)[0]), ["initial", "review", "repair"]);
-    assert.equal(new Set(records.map((record) => record.wirePayloadSha256)).size, 3, "initial, reviewer, and repair wire requests have distinct exact-body fingerprints");
-    assert.equal(new Set(records.map((record) => record.request.systemSha256)).size, 3, "writer, reviewer, and repair instructions are separately pinned");
-    assert.equal(records.reduce((sum, record) => sum + (record.usage?.costMicros ?? 0), 0), quote * 3);
-  } finally {
-    await rm(runDirectory, { recursive: true, force: true });
-  }
-});
+    const journal = new JournaledPwrp71Transport({store,
+      transport: provider(value, override, request => {requests.push(request);}, {...usage, model: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.model, costMicros: quote}),
+      maxCallCostMicros: quote, aggregateCostCapMicros: quote * slots, usageStatus: "reported", privacyIdentityContext: REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT});
+    const generated = await generateCanonicalReport(options(value, journal, {costCapMicros: quote * slots}));
+    check(generated, requests, await store.list(), quote);
+  } finally { await rm(runDirectory, {recursive: true, force: true}); }
+}
 
-test("a failed draft cannot use escalation after earlier attempts consume the aggregate allowance", async () => {
-  const value = await fixture();
-  const quote = maximumQuotedCallCostMicros({
-    model: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.model,
-    reasoningEffort: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.reasoningEffort,
-    system: value.request.system,
-    prompt: "budget bound sample",
-    schemaName: "budget_test",
-    schema: value.request.response_schema,
-    maxOutputTokens: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.maxOutputTokens,
-    idempotencyKey: "budget-bound-escalation",
-  });
-  const chargedUsage: OpenRouterUsage = { ...usage, model: UNQUALIFIED_MOCK_MODEL_POLICY.MAP.model, costMicros: quote };
-  let dispatched = 0;
-  const transport: OpenRouterTransport = {
-    async generate() {
-      dispatched += 1;
-      return { ok: true, output: {} as JsonObject, usage: chargedUsage, finishReason: "stop" };
-    },
-  };
-  const scratch = path.join(process.cwd(), ".codex-temp", "test-runs");
-  await mkdir(scratch, { recursive: true });
-  const runDirectory = await mkdtemp(path.join(scratch, "pwrp71-budget-escalation-"));
-  try {
-    const store = new FileQualificationAttemptStore(runDirectory);
-    const provider = new JournaledPwrp71Transport({ store, transport, maxCallCostMicros: quote, aggregateCostCapMicros: quote * 2, usageStatus: "reported", privacyIdentityContext: REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT });
-    const generated = await generateCanonicalReport({
-      reportType: "MAP", input: {}, packets: [value.packet], provider,
-      invocationKey: "pwrp71-budgeted-escalation", spentMicros: 0, costCapMicros: quote * 2,
-      modelPolicy: UNQUALIFIED_MOCK_MODEL_POLICY, contractVersion: "v7.1",
-      pwrp71: { request: value.request, packet: value.packet, source: value.reportSource },
-    });
+test("journal budgets every current stage and blocks the unaffordable post-repair review before dispatch", async () => {
+  const value = await fixture(); let narratives = 0;
+  await withBudget(value, 10, request => {
+    if (request.schemaName.endsWith("_narrative_4")) return narrative(++narratives === 1 ? "The response was noticed." : "A bounded reaction was reported in the work situation.");
+    if (request.schemaName.endsWith("review_candidate_9")) return review(value, requestData(request), "revise");
+  }, (generated, requests, records, quote) => {
     assert.equal(generated.ok, false);
     if (!generated.ok) assert.equal(generated.failure.code, "cost_cap_exceeded");
-    assert.equal(dispatched, 2, "initial and repair calls consume the aggregate cap; escalation is rejected before dispatch");
-    const records = await store.list();
-    assert.equal(records.length, 2);
-    assert.ok(records.every((record) => record.status === "completed"));
-    assert.equal(records.some((record) => record.attemptId.includes(":escalation:")), false);
-  } finally {
-    await rm(runDirectory, { recursive: true, force: true });
-  }
+    assertStages(requests, [...stageNames, "boundary_1", "presentation_2", "boundary_1", "narrative_4"]);
+    assert.equal(records.length, 10);
+    assert.ok(records.every(record => record.status === "completed"));
+    assert.equal(new Set(records.map(record => record.wirePayloadSha256)).size, 10);
+    assert.equal(records.reduce((sum, record) => sum + (record.usage?.costMicros ?? 0), 0), quote * 10);
+    assert.equal(requests.some(request => request.idempotencyKey.includes(":review_after_repair:")), false);
+  });
+});
+test("aggregate budget blocks a formulation correction after the preceding stage consumed its allowance", async () => {
+  const value = await fixture();
+  await withBudget(value, 1, request => request.schemaName.endsWith("_formulation_7") ? {} : undefined,
+    (generated, requests, records) => {
+      assert.equal(generated.ok, false);
+      if (!generated.ok) assert.equal(generated.failure.code, "cost_cap_exceeded");
+      assertStages(requests, ["formulation_7"]);
+      assert.equal(records.length, 1);
+      assert.equal(records[0].status, "completed");
+      assert.ok(records.every(record => !record.attemptId.includes(":repair:") && !record.attemptId.includes(":escalation:")));
+    });
 });

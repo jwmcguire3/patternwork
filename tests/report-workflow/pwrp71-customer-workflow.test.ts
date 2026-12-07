@@ -13,7 +13,7 @@ import { TEST_PROVIDER_KEYRING, TestProviderLedgerDatabase, fakeOpenRouterRespon
 import { UNQUALIFIED_MOCK_MODEL_POLICY } from "../../lib/server/openrouter/policy.ts";
 import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 import { renderPwrp71Markdown } from "../../lib/server/reports/pwrp71-render.ts";
-import { structuralReviewFixture } from "../../lib/server/reports/qualification/review-fixture.ts";
+import { offlinePwrp71StageOutput } from "../../lib/server/reports/qualification/offline-fixtures.ts";
 import type { DecryptedAssessmentSnapshot, PreparedReportInputs, ReportWorkflowDependencies } from "../../lib/server/reports/types.ts";
 
 function canonical(value: unknown): string {
@@ -139,36 +139,16 @@ test("PWRP 7.1 customer workflow generates the complete pass, verifies PDFs, rel
       generationRequests.push(request.schemaName);
       const reportType = request.schemaName.match(/patternwork_(map|ifs|pv|att|synthesis)_pwrp71_/u)?.[1]?.toUpperCase();
       assert.ok(reportType, `unexpected request schema: ${request.schemaName}`);
-      if (request.schemaName.includes("_review_")) {
-        const draft = outputDrafts.get(reportType)!;
-        return fakeOpenRouterResponse(structuralReviewFixture({ draft, packet: value.packet, source: value.reportSource }),1000);
-      }
-      if (reportType === "SYNTHESIS") {
-        assert.match(request.prompt, /"accepted_layers"\s*:\s*\{/u);
+      if (reportType === "SYNTHESIS" && request.schemaName.endsWith("_formulation_7")) {
+        assert.match(request.prompt, /"accepted_layer_graphs"\s*:\s*\{/u);
         for (const layer of ["IFS", "PV", "ATT"]) assert.match(request.prompt, new RegExp(`"report_type":"${layer}"`, "u"));
       }
-      const observation = (value.packet.observations as Array<Record<string, unknown>>)[0]!;
-      const episode = (value.packet.episodes as Array<Record<string, unknown>>)[0]!;
-      const draft: JsonObject = {
-        report_release: value.reportSource.policy.release,
-        release_id: String(value.packet.release_id),
-        snapshot_id: String(value.packet.snapshot_id),
-        evidence_sha256: String(value.packet.content_sha256),
-        report_type: reportType,
-        title: "A reported moment",
-        title_claim_ids: ["claim-1"],
-        content_status: "complete",
-        sections: [{ id: "section-1", heading: "One moment", text: "The response was noticed.", claim_ids: ["claim-1"] }],
-        claims: [{
-          id: "claim-1", text: "The response was noticed.", kind: "reported", constructs: [],
-          scope: { level: "occurrence", occurrence_ids: [String(episode.id)], person_ids: [], description: "One recalled moment." },
-          evidence_ids: [String(observation.id)], counterevidence_ids: [], sequence_edge_ids: [], depends_on_claim_ids: [],
-          support_basis: ["direct_report"], rationale: "Direct observation.", remaining_uncertainty: [],
-        }],
-        name_registry: [], relationships: [], reflection_questions: [],
-      };
-      outputDrafts.set(reportType, draft);
-      return fakeOpenRouterResponse(draft,1000);
+      const output = offlinePwrp71StageOutput({ source: value.reportSource, packet: value.packet, request });
+      if (request.schemaName.endsWith("_review_candidate_9")) {
+        const data = JSON.parse(request.prompt.slice(request.prompt.indexOf("\n\n{") + 2));
+        outputDrafts.set(reportType, data.draft);
+      }
+      return fakeOpenRouterResponse(output,1000);
   };
 
   const dependencies: ReportWorkflowDependencies = {
@@ -236,8 +216,9 @@ test("PWRP 7.1 customer workflow generates the complete pass, verifies PDFs, rel
   const result = await passReportWorkflow(input);
   assert.deepEqual(result, { status: "released", reportTypes: ["IFS", "PV", "ATT", "SYNTHESIS"] });
   assert.deepEqual(releasedTypes, ["IFS", "PV", "ATT", "SYNTHESIS"]);
-  assert.equal(generationRequests.filter((schema) => schema.includes("_pwrp71_candidate_1")).length, 4);
-  assert.ok(generationRequests.some((schema) => schema === "patternwork_synthesis_pwrp71_candidate_1"));
+  assert.equal(generationRequests.length, 21, "IFS uses three source stages and PV, ATT, and SYNTHESIS each use six guarded stages");
+  assert.ok(generationRequests.includes("patternwork_ifs_pwrp71_source_review_1"));
+  assert.ok(generationRequests.includes("patternwork_synthesis_pwrp71_review_candidate_9"));
   assert.equal(pdfVerificationCalls, 4, "canonical PDF rendering and verification runs for all artifacts");
   assert.equal(deliveryCalls, 1);
   assert.equal(database.state.ledgers.size,1,"the complete customer pass uses one durable assessment budget");

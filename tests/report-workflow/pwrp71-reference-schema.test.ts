@@ -1,3 +1,4 @@
+import { syntheticCompiledBindings } from "./helpers/pwrp71-lowlevel-bindings.ts";
 import assert from "node:assert/strict";
 import Ajv2020 from "ajv/dist/2020.js";
 import { test } from "node:test";
@@ -20,6 +21,7 @@ function packet(options: { observations?: string[]; episodes?: string[]; people?
 
 function sourceDraft(release: string, evidenceId = OBS_A, occurrenceId = OCC_A, personId?: string): JsonObject {
   return {
+    ...syntheticCompiledBindings,
     report_release: release, release_id: "release", snapshot_id: "snapshot", evidence_sha256: "hash", report_type: "MAP", title: "A report",
     title_claim_ids: [], content_status: "complete", sections: [],
     claims: [{

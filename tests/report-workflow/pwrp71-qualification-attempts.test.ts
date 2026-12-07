@@ -234,12 +234,13 @@ test("rejects a reused attempt key when the exact request fingerprint changes", 
 
 test("does not retry an attempt left started or marked unknown", async () => {
   await withStore(async (store) => {
-    const wireRequest = {
+    const wireRequest: OpenRouterGenerationRequest = {
       ...request,
       schema: projectOpenRouterStrictSchemaObject(request.schema),
       providerPolicy: GPT6_LUNA_QUALIFICATION_PROVIDER_POLICY,
       promptCacheOptions: { mode: "explicit" as const },
       includeUsage: true,
+      stream: true,
     };
     await store.begin({ request, wireRequest, maxCallCostMicros: 1_000_000, aggregateCostCapMicros: 1_000_000, usageStatus: "reported", startedAt: new Date("2026-10-08T12:00:00.000Z") });
     let calls = 0;

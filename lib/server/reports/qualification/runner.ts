@@ -1,5 +1,5 @@
 import { rebuildRetainedPacket } from "./rebuild-retained-packet.ts";
-import { structuralReviewFixture } from "./review-fixture.ts";
+import { offlinePwrp71StageOutput } from "./offline-fixtures.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -709,42 +709,10 @@ export function validatePwrp71RoutingEvidence(input: {
   return { ok: true, digest: sha256Canonical(evidence) };
 }
 
-function mockDraft(input: { readonly source: Pwrp71SourcePackage; readonly packet: JsonObject; readonly reportType: ReportType }): JsonObject {
-  const packet = input.packet as Record<string, unknown>;
-  return {
-    report_release: input.source.policy.release,
-    release_id: String(packet.release_id),
-    snapshot_id: String(packet.snapshot_id),
-    evidence_sha256: String(packet.content_sha256),
-    report_type: input.reportType,
-    title: `Offline structural fixture for ${input.reportType}`,
-    title_claim_ids: [],
-    content_status: "insufficient_evidence",
-    sections: [],
-    claims: [],
-    name_registry: [],
-    relationships: [],
-    reflection_questions: [],
-  };
-}
-
-function mockReview(input: { readonly source: Pwrp71SourcePackage; readonly packet: JsonObject; readonly draft: JsonObject }): JsonObject {
-  return structuralReviewFixture(input);
-}
-
-function deterministicMockTransport(input: { readonly source: Pwrp71SourcePackage; readonly packet: JsonObject; readonly reportType: ReportType; readonly getDraft: () => JsonObject | undefined; readonly setDraft: (draft: JsonObject) => void }): OpenRouterTransport {
+function deterministicMockTransport(input: { readonly source: Pwrp71SourcePackage; readonly packet: JsonObject }): OpenRouterTransport {
   return {
     async generate(request: OpenRouterGenerationRequest) {
-      const isReview = request.schemaName.includes("_review_");
-      let output: JsonObject;
-      if (isReview) {
-        const draft = input.getDraft();
-        if (!draft) throw new Error("Offline review mock has no validated draft context.");
-        output = mockReview({ source: input.source, packet: input.packet, draft });
-      } else {
-        output = mockDraft({ source: input.source, packet: input.packet, reportType: input.reportType });
-        input.setDraft(output);
-      }
+      const output = offlinePwrp71StageOutput({ ...input, request });
       const generationId = `offline-${sha256(Buffer.from(request.idempotencyKey)).slice(0, 24)}`;
       const usage: OpenRouterUsage = {
         generationId,
@@ -1018,9 +986,8 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
         continue;
       }
 
-      let currentDraft: JsonObject | undefined;
       const baseTransport = input.mode === "offline"
-        ? deterministicMockTransport({ source: reportSource, packet: reportFixture.packet, reportType, getDraft: () => currentDraft, setDraft: (draft) => { currentDraft = draft; } })
+        ? deterministicMockTransport({ source: reportSource, packet: reportFixture.packet })
         : selectedProvider!;
       const invocationKey = `pwrp71-qualification:${runId}:${fixture.profileId}`;
       const invocationPrefix = `${invocationKey}:${reportType}:`;
@@ -1039,9 +1006,6 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
         usageStatus: input.mode === "offline" ? "mock" : "reported",
         privacyIdentityContext: REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT,
         now,
-        onResult: (request, result) => {
-          if (!request.schemaName.includes("_review_") && result.ok) currentDraft = structuredClone(result.output);
-        },
       });
       const generated = await generateCanonicalReport({
         reportType,
