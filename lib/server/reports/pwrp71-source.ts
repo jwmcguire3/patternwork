@@ -8,7 +8,7 @@ import { PWQE51_RELEASE_IDENTITY } from "../../question-engine/pwqe51-source.ts"
 
 export const PWRP71_SOURCE_DIRECTORY = "reporting" as const;
 export const PWRP71_RELEASE_MANIFEST_PATH = `${PWRP71_SOURCE_DIRECTORY}/contracts/report_release_manifest.json` as const;
-export const PWRP71_RELEASE_MANIFEST_SHA256 = "49b7f2b348daf16e8c955d370bac09d3196fb03fd2db131b07f8ca4aaa11588f" as const;
+export const PWRP71_RELEASE_MANIFEST_SHA256 = "45f89dc47170ee8f395f378a18af61dcf430042bd590d8ac3ee4a1755ee8624c" as const;
 
 export const PWRP71_PROMPT_FILES = {
   shared: "prompts/00_SHARED_REPORT_PROMPT_v7.md",
@@ -23,6 +23,9 @@ export const PWRP71_PROMPT_FILES = {
   synthesis: "prompts/05_SYNTHESIS_REPORT_PROMPT.md",
   reviewer: "prompts/06_REVIEWER_PROMPT.md",
   repair: "prompts/07_REPAIR_REPORT_PROMPT.md",
+  ifsAuthor: "prompts/12_IFS_AUTHOR_PROMPT.md",
+  ifsAnnotation: "prompts/13_IFS_ANNOTATION_PROMPT.md",
+  ifsSourceReviewer: "prompts/14_IFS_SOURCE_REVIEW_PROMPT.md",
 } as const;
 
 export type Pwrp71PromptKey = keyof typeof PWRP71_PROMPT_FILES;
@@ -55,6 +58,9 @@ export interface Pwrp71ReportPolicy {
   readonly repair_prompt: string;
   readonly draft_schema: string;
   readonly review_schema: string;
+  readonly ifs_pipeline: {
+    readonly semantic_revision_limit: 1 | 2;
+  };
   readonly provider_data_handling: {
     readonly assessment_content: "permitted_when_respondent_names_account_ids_and_emails_are_omitted";
     readonly test_assessment_content: "permitted_for_all_report_types_when_respondent_names_account_ids_and_emails_are_omitted";
@@ -215,7 +221,7 @@ async function loadPackage(workspaceRoot: string): Promise<Pwrp71SourcePackage> 
     readJson<JsonSchema>(workspaceRoot, PRESENTATION_SCHEMA_FILE),
     readFile(path.join(workspaceRoot, PWRP71_SOURCE_DIRECTORY, "contracts/CONSTRUCT_GUIDE.md"), "utf8"),
   ]);
-  if (policy.prompt_composition !== "formulation_then_presentation_then_narrative_then_independent_review"
+  if (policy.prompt_composition !== "ifs_source_authorship_other_lenses_formulation_first"
     || policy.release !== integrity.value.report_release
     || policy.shared_prompt !== PWRP71_PROMPT_FILES.shared
     || policy.voice_companion_prompt !== PWRP71_PROMPT_FILES.voiceCompanion

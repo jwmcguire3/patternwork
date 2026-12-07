@@ -1,6 +1,5 @@
-import {presentationArtifactRules} from '../../lib/server/reports/pwrp71-formulation-integration.ts';
-import type {PresentationEnvelope} from '../../lib/server/reports/pwrp71-presentation.ts';
-import { analystSource, attachFormulation, artifactFormulationIssues, type FormulationEnvelope } from "../../lib/server/reports/pwrp71-formulation-core.ts";
+import { type FormulationEnvelope } from "../../lib/server/reports/pwrp71-formulation-core.ts";
+import { validateCurrentPwrp71Artifact } from "../../lib/server/reports/pwrp71-artifact.ts";
 import { PWRP71_QUESTION_CONTEXT_VERSION } from "../../lib/server/reports/pwrp71-question-context.ts";
 import { PWRP71_REFERENCE_SCHEMA_VERSION } from "../../lib/server/reports/pwrp71-reference-schema.ts";
 import { assertAssessmentRoute } from "./verify-assessment.ts";
@@ -753,7 +752,7 @@ export async function runReportBatch(options:RunReportBatchOptions) {
     await writeImmutableJson(path.join(sub,"normalized-draft.json"),closed.artifact.draft);
    }
    const events:JsonObject[]=[];
-   const outcome=await generateCanonicalReport({...(options.formulationSeed?{formulationSeed:options.formulationSeed}:{}),onPwrp71Formulation:async envelope=>{const folder=path.join(sub,"formulations");await mkdir(folder,{recursive:true,mode:0o700});await writeImmutableJson(path.join(folder,`${envelope.content_sha256}.json`),envelope);},onPwrp71Presentation:async envelope=>{const folder=path.join(sub,"presentations");await mkdir(folder,{recursive:true,mode:0o700});await writeImmutableJson(path.join(folder,`${envelope.content_sha256}.json`),envelope);},reportType:type,input:request.value.user_data,packets:[packet],provider:provider!,privacyIdentityContext,invocationKey:`dev:${runBindingSha256}`,spentMicros:0,costCapMicros:options.aggregateMicros!,modelPolicy,contractVersion:"v7.1",reviewReplacementStructuralRepair:mode==="generate",stopOnUnsuccessfulProviderResponse:candidate!==undefined&&"unsuccessfulResponsePolicy" in candidate,...(candidate?{requestIdentityLabel:candidate.id}:{}),...(continuation?{continuation,continuationStructuralRepair:structuralRepair}:{}),...(reviewRetry?{reviewRetry}:{}),...(citationClosure?{citationClosure}:{}),beforeProviderRequest:({assessmentData,previousOutput})=>{assertNoRespondentFullNameInPwrp71ModelInput(assessmentData);if(previousOutput)assertNoRespondentFullNameInGeneratedDraft(previousOutput);},pwrp71:{request:request.value,packet,source:reportSource,questionSource},onPwrp71Event:async event=>{assertNoRespondentClassification(event);assertNoRespondentFullName(event);events.push(event as unknown as JsonObject);await store.recordGenerationEvent(event);}});
+   const outcome=await generateCanonicalReport({...(options.formulationSeed?{formulationSeed:options.formulationSeed}:{}),onPwrp71SourceAnnotation:async artifact=>{const folder=path.join(sub,"source-annotations");await mkdir(folder,{recursive:true,mode:0o700});await writeImmutableJson(path.join(folder,`${artifact.draft.source_annotation_sha256}.json`),artifact);},onPwrp71Formulation:async envelope=>{const folder=path.join(sub,"formulations");await mkdir(folder,{recursive:true,mode:0o700});await writeImmutableJson(path.join(folder,`${envelope.content_sha256}.json`),envelope);},onPwrp71Presentation:async envelope=>{const folder=path.join(sub,"presentations");await mkdir(folder,{recursive:true,mode:0o700});await writeImmutableJson(path.join(folder,`${envelope.content_sha256}.json`),envelope);},reportType:type,input:request.value.user_data,packets:[packet],provider:provider!,privacyIdentityContext,invocationKey:`dev:${runBindingSha256}`,spentMicros:0,costCapMicros:options.aggregateMicros!,modelPolicy,contractVersion:"v7.1",reviewReplacementStructuralRepair:mode==="generate",stopOnUnsuccessfulProviderResponse:candidate!==undefined&&"unsuccessfulResponsePolicy" in candidate,...(candidate?{requestIdentityLabel:candidate.id}:{}),...(continuation?{continuation,continuationStructuralRepair:structuralRepair}:{}),...(reviewRetry?{reviewRetry}:{}),...(citationClosure?{citationClosure}:{}),beforeProviderRequest:({assessmentData,previousOutput})=>{assertNoRespondentFullNameInPwrp71ModelInput(assessmentData);if(previousOutput)assertNoRespondentFullNameInGeneratedDraft(previousOutput);},pwrp71:{request:request.value,packet,source:reportSource,questionSource},onPwrp71Event:async event=>{assertNoRespondentClassification(event);assertNoRespondentFullName(event);events.push(event as unknown as JsonObject);await store.recordGenerationEvent(event);}});
    if(events.some((event)=>event.type==="review_receipt"||event.type==="review_validation")) independentReviewCount++;
    await writeImmutableJson(path.join(sub,"outcome.json"),outcome);
    await writeImmutableJson(path.join(sub,"events.json"),events);
@@ -764,8 +763,11 @@ export async function runReportBatch(options:RunReportBatchOptions) {
    const validated=validatePwrp71Review({value:review,artifact,packet,source:reportSource,acceptedLayers:layers});
    if(!validated.ok||validated.value.verdict!=="accept") throw new Error("Generated artifact lacks a current accepted review receipt.");
    await writeImmutableJson(path.join(sub,"artifact.json"),artifact);
-   await writeImmutableJson(path.join(sub,"formulation.json"),artifact.formulation);
-   await writeImmutableJson(path.join(sub,"presentation.json"),artifact.presentation);
+   if(type==='IFS') await writeImmutableJson(path.join(sub,"source-annotation.json"),artifact.source_annotation);
+   else {
+    await writeImmutableJson(path.join(sub,"formulation.json"),artifact.formulation);
+    await writeImmutableJson(path.join(sub,"presentation.json"),artifact.presentation);
+   }
    await writeImmutableJson(path.join(sub,"review.json"),review);
    const markdown=artifact.report_markdown;
    // JSON is the authoritative immutable record; Markdown is its byte-identical projection.
@@ -817,14 +819,9 @@ export async function validateStoredReport(artifactPath:string,reviewPath:string
   acceptedLayers=currentLayers;
  }
  const raw=JSON.parse(await readFile(artifactPath,"utf8")) as JsonObject;
- const draft=raw.draft??raw;
- const structural=validatePwrp71ReportDraft({value:draft,reportType:type,snapshotId:String(packet.snapshot_id),packet,source});
+ const structural=validateCurrentPwrp71Artifact({value:raw,reportType:type,snapshotId:String(packet.snapshot_id),packet,source,acceptedLayers});
  if(!structural.ok) return {structural,semanticReview:"not_evaluated"};
- const envelope=raw.formulation as unknown as FormulationEnvelope|undefined;
- const projected=envelope?attachFormulation(structural.value,envelope,raw.presentation as unknown as PresentationEnvelope):structural.value;
- const formIssues=artifactFormulationIssues(projected,analystSource({...packet,accepted_layers:acceptedLayers??{}}),presentationArtifactRules(source,packet,type));
- if(formIssues.length)return {structural:{ok:false,issues:formIssues},semanticReview:"not_evaluated"};
- if(raw.artifact_type&&canonical(raw)!==canonical(projected)) return {structural:{ok:false,issues:[{code:"artifact_projection",path:"$",message:"Stored artifact differs from the exact validated draft projection or current source."}]},semanticReview:"not_evaluated"};
+ const projected=structural.value;
  const review=reviewPath?validatePwrp71Review({value:JSON.parse(await readFile(reviewPath,"utf8")),artifact:projected,packet,source,acceptedLayers}):undefined;
  return {structural:{ok:true,issues:[]},semanticReview:review??"not_supplied",operationalApproval:false};
 }

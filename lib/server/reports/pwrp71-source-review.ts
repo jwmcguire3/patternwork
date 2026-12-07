@@ -1,0 +1,258 @@
+import Ajv2020 from "ajv/dist/2020.js";
+import type { JsonObject, JsonValue, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
+import { assertProviderPayloadPrivacy } from "../openrouter/privacy-boundary.ts";
+import { validateCurrentPwrp71Artifact } from "./pwrp71-artifact.ts";
+import { digest } from "./pwrp71-formulation-core.ts";
+import type { Pwrp71StructuralReviewReceipt } from "./pwrp71-review.ts";
+import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
+import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
+
+export const IFS_SOURCE_REVIEW_CONTRACT = "PWRP-IFS-SOURCE-REVIEW-1";
+
+const DIMENSIONS = ["source_fidelity", "richness", "prose"] as const;
+const REVIEW_BINDINGS = ["review_contract", "report_release", "reviewed_draft_sha256", "reviewed_manuscript_sha256", "reviewed_source_annotation_sha256", "reviewed_evidence_sha256"] as const;
+
+type ReviewVerdict = "accept" | "revise" | "invalid_input";
+type IssueOwner = "source" | "manuscript" | "annotation";
+type IssueCategory = "source_invalid" | "fidelity" | "omission" | "richness" | "prose" | "annotation";
+
+interface SourceReviewIssue extends JsonObject {
+  readonly id: string;
+  readonly category: IssueCategory;
+  readonly owner: IssueOwner;
+  readonly anchor_ids: string[];
+  readonly evidence_ids: string[];
+  readonly problem: string;
+  readonly reader_impact: string;
+  readonly requested_change: string;
+}
+
+interface IfsSourceReview extends JsonObject {
+  readonly verdict: ReviewVerdict;
+  readonly revision_target: IssueOwner | "none";
+  readonly issues: SourceReviewIssue[];
+  readonly quality_assessment: Record<typeof DIMENSIONS[number], "adequate" | "revise">;
+  readonly summary: string;
+}
+
+function strictObject(properties: JsonObject): JsonObject {
+  return { type: "object", additionalProperties: false, required: Object.keys(properties), properties };
+}
+
+const string = { type: "string" };
+const references = { type: "array", items: string };
+const status = { type: "string", enum: ["adequate", "revise"] };
+
+export function ifsReviewAuthoringSchema(): JsonObject {
+  return strictObject({
+    verdict: { type: "string", enum: ["accept", "revise", "invalid_input"] },
+    revision_target: { type: "string", enum: ["none", "source", "manuscript", "annotation"] },
+    issues: {
+      type: "array",
+      items: strictObject({
+        id: string,
+        category: { type: "string", enum: ["source_invalid", "fidelity", "omission", "richness", "prose", "annotation"] },
+        owner: { type: "string", enum: ["source", "manuscript", "annotation"] },
+        anchor_ids: references,
+        evidence_ids: references,
+        problem: string,
+        reader_impact: string,
+        requested_change: string,
+      }),
+    },
+    quality_assessment: strictObject(Object.fromEntries(DIMENSIONS.map(dimension => [dimension, status]))),
+    summary: string,
+  });
+}
+
+const schema = ifsReviewAuthoringSchema();
+const reviewSchema = new Ajv2020({ allErrors: true, strict: false }).compile<IfsSourceReview>(strictObject({
+  ...schema.properties as JsonObject,
+  ...Object.fromEntries(REVIEW_BINDINGS.map(field => [field, string])),
+}));
+
+function object(value: unknown): JsonObject | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : undefined;
+}
+
+function rows(value: unknown): JsonObject[] {
+  return Array.isArray(value) ? value.map(object).filter((entry): entry is JsonObject => entry !== undefined) : [];
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
+function issue(code: string, path: string, message: string): ValidationIssue {
+  return { code, path, message };
+}
+
+function nonempty(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function reviewBindings(artifact: Pwrp71ReportArtifact, packet: JsonObject, source: Pwrp71SourcePackage): Record<typeof REVIEW_BINDINGS[number], string> {
+  const annotation = object(artifact.source_annotation);
+  return {
+    review_contract: IFS_SOURCE_REVIEW_CONTRACT,
+    report_release: source.policy.release,
+    reviewed_draft_sha256: digest(artifact.draft),
+    reviewed_manuscript_sha256: String(annotation?.manuscript_sha256 ?? ""),
+    reviewed_source_annotation_sha256: String(annotation?.content_sha256 ?? ""),
+    reviewed_evidence_sha256: String(packet.content_sha256 ?? ""),
+  };
+}
+
+/** Raw output must pass privacy checks before the runtime binds it to the candidate. */
+export function prepareIfsReview(value: unknown, artifact: Pwrp71ReportArtifact, packet: JsonObject, source: Pwrp71SourcePackage): JsonObject {
+  assertProviderPayloadPrivacy(value);
+  return { ...object(value), ...reviewBindings(artifact, packet, source) };
+}
+
+function referenceIssues(review: IfsSourceReview, artifact: Pwrp71ReportArtifact, packet: JsonObject): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const anchors = new Set(rows(object(artifact.source_annotation)?.anchors).map(anchor => anchor.anchor_id));
+  const observations = new Map(rows(packet.observations).map(row => [row.id, row]));
+  const liveResponses = new Set(rows(packet.administration_provenance).map(row => row.live_response_id));
+  const staleResponses = new Set([...strings(packet.superseded_response_ids), ...strings(packet.invalidated_response_ids)]);
+  const issueIds = new Set<string>();
+  for (const [index, row] of review.issues.entries()) {
+    const path = `$.issues[${index}]`;
+    if (!nonempty(row.id) || issueIds.has(row.id)) issues.push(issue("review_issue_id", `${path}.id`, "Give each substantive issue a distinct nonempty ID."));
+    issueIds.add(row.id);
+    for (const field of ["problem", "reader_impact", "requested_change"] as const) {
+      if (!nonempty(row[field])) issues.push(issue("review_issue_text", `${path}.${field}`, `Supply the issue's ${field.replaceAll("_", " ")}.`));
+    }
+    for (const [i, id] of row.anchor_ids.entries()) {
+      if (!anchors.has(id)) issues.push(issue("review_reference", `${path}.anchor_ids[${i}]`, "Locate the issue in the exact current manuscript."));
+    }
+    for (const [i, id] of row.evidence_ids.entries()) {
+      const response = observations.get(id)?.response_id;
+      if (!nonempty(response) || !liveResponses.has(response) || staleResponses.has(response)) {
+        issues.push(issue("review_reference", `${path}.evidence_ids[${i}]`, "Cite a current observation from the supplied source."));
+      }
+    }
+    if (row.category === "omission" && row.evidence_ids.length === 0) {
+      issues.push(issue("review_omission_evidence", `${path}.evidence_ids`, "Ground a consequential omission in the neglected answers."));
+    }
+    if (row.owner === "manuscript" && row.category !== "omission" && row.anchor_ids.length === 0) {
+      issues.push(issue("review_passage_required", `${path}.anchor_ids`, "Locate the manuscript problem in a current passage."));
+    }
+    if (row.owner === "annotation" && row.anchor_ids.length === 0 && row.evidence_ids.length === 0) {
+      issues.push(issue("review_annotation_location", path, "Locate the annotation problem through its passage or evidence."));
+    }
+  }
+  return issues;
+}
+
+function verdictIssues(review: IfsSourceReview): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const owners = new Set(review.issues.map(row => row.owner));
+  const expectedRoute = owners.has("source") ? "source" : owners.has("manuscript") ? "manuscript" : owners.has("annotation") ? "annotation" : "none";
+  const expectedVerdict = expectedRoute === "none" ? "accept" : expectedRoute === "source" ? "invalid_input" : "revise";
+  if (review.revision_target !== expectedRoute || review.verdict !== expectedVerdict) {
+    issues.push(issue("review_route", "$.revision_target", "The verdict and revision target must match the owners of the substantive issues. Source takes precedence, then manuscript, then annotation."));
+  }
+  if (!nonempty(review.summary)) issues.push(issue("review_summary", "$.summary", "Explain the whole-report judgment briefly."));
+  if (review.verdict === "accept" && Object.values(review.quality_assessment).includes("revise")) {
+    issues.push(issue("review_accept_with_criticism", "$.quality_assessment", "An accepted manuscript needs adequate judgments across the review dimensions."));
+  }
+  for (const [index, row] of review.issues.entries()) {
+    const expectedOwner = row.category === "source_invalid" ? "source" : row.category === "annotation" ? "annotation" : "manuscript";
+    if (row.owner !== expectedOwner) issues.push(issue("review_owner", `$.issues[${index}].owner`, "Assign the issue to the stage that can resolve it."));
+  }
+  return issues;
+}
+
+export function validateIfsReview(input: {
+  readonly value: unknown;
+  readonly artifact: Pwrp71ReportArtifact;
+  readonly packet: JsonObject;
+  readonly source: Pwrp71SourcePackage;
+  readonly acceptedLayers?: Readonly<Record<string, JsonObject>>;
+}): ValidationResult<Pwrp71StructuralReviewReceipt> {
+  try { assertProviderPayloadPrivacy(input.value); }
+  catch { return { ok: false, issues: [issue("respondent_privacy", "$.review", "Review contains prohibited respondent classification, name or identity fields.")] }; }
+
+  const { artifact, packet, source } = input;
+  const current = validateCurrentPwrp71Artifact({ value: artifact, reportType: "IFS", snapshotId: String(packet.snapshot_id ?? ""), packet, source });
+  if (!current.ok) return current;
+  if (!reviewSchema(input.value)) {
+    return { ok: false, issues: (reviewSchema.errors ?? []).map(error => issue("review_schema", error.instancePath || "$", error.message ?? "Review schema validation failed.")) };
+  }
+  const review = input.value;
+  const bindings = reviewBindings(artifact, packet, source);
+  const issues = [...verdictIssues(review), ...referenceIssues(review, artifact, packet)];
+  for (const field of REVIEW_BINDINGS) {
+    if (review[field] !== bindings[field]) issues.push(issue("review_binding", `$.${field}`, "Review must bind to the exact current manuscript, draft, annotation and evidence."));
+  }
+  if (issues.length > 0) return { ok: false, issues };
+  return { ok: true, issues: [], value: {
+    receipt_type: "pwrp71_structural_review_receipt",
+    source_manifest_sha256: source.manifestSha256,
+    report_id: artifact.report_id,
+    report_release: bindings.report_release,
+    reviewed_draft_sha256: bindings.reviewed_draft_sha256,
+    reviewed_manuscript_sha256: bindings.reviewed_manuscript_sha256,
+    reviewed_source_annotation_sha256: bindings.reviewed_source_annotation_sha256,
+    reviewed_evidence_sha256: bindings.reviewed_evidence_sha256,
+    verdict: review.verdict,
+    review_sha256: digest(review),
+    review,
+  } };
+}
+
+/** Reformatting the same judgment may fix references, routing and absent fields. */
+export function ifsReviewCorrectionIssues(previous: JsonObject, next: JsonObject): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const priorIssues = rows(previous.issues);
+  const nextIssues = rows(next.issues);
+  const byId = new Map(nextIssues.map(row => [row.id, row]));
+  const priorQuality = object(previous.quality_assessment);
+  const nextQuality = object(next.quality_assessment);
+  const lostCriticism = (path: string) => issue("review_criticism_lost", path, "Preserve the original substantive criticism during review format correction.");
+  for (const prior of priorIssues) {
+    const fields = ["category", "problem", "reader_impact", "requested_change"] as const;
+    const preserves = (row: JsonObject) => fields.every(field => !nonempty(prior[field]) || row[field] === prior[field]);
+    const match = nonempty(prior.id) ? byId.get(prior.id) : nextIssues.find(preserves);
+    if (!match || !preserves(match)) issues.push(lostCriticism("$.issues"));
+  }
+  for (const dimension of DIMENSIONS) {
+    if (priorQuality?.[dimension] === "revise" && nextQuality?.[dimension] !== "revise") {
+      issues.push(lostCriticism(`$.quality_assessment.${dimension}`));
+    }
+  }
+  const lacksAcceptance = previous.verdict !== "accept"
+    || previous.revision_target === "source" || previous.revision_target === "manuscript" || previous.revision_target === "annotation"
+    || (Array.isArray(previous.issues) && previous.issues.length > 0) || Object.values(priorQuality ?? {}).includes("revise");
+  if (lacksAcceptance && next.verdict === "accept") {
+    issues.push(issue("review_correction_cannot_accept", "$.verdict", "Formatting changes require an existing acceptance judgment free of criticism to accept the unchanged candidate."));
+  }
+  return issues;
+}
+
+/** Project manuscript-owned concerns and selected answers, without the graph or reviewer's proof commentary. */
+export function ifsRepairBrief(review: JsonObject, artifact: Pwrp71ReportArtifact, canonicalSource: JsonObject): JsonObject {
+  const anchors = new Map(rows(object(artifact.source_annotation)?.anchors).map(anchor => [anchor.anchor_id, anchor.text]));
+  const context = object(canonicalSource.authored_question_context);
+  const answers = new Map(rows(context?.observations).map(answer => [answer.evidence_id, answer]));
+  const observations = new Map(rows(canonicalSource.observations).map(observation => [observation.id, observation]));
+  const occurrences = new Map(rows(canonicalSource.episodes).map(episode => [episode.id, episode]));
+  return { problems: rows(review.issues).filter(row => row.owner === "manuscript").map(row => ({
+    passages: strings(row.anchor_ids).flatMap(id => {
+      const passage = anchors.get(id);
+      return typeof passage === "string" ? [passage] : [];
+    }),
+    problem: row.problem,
+    reader_impact: row.reader_impact,
+    requested_change: row.requested_change,
+    answer_excerpts: strings(row.evidence_ids).flatMap((id): JsonValue[] => {
+      const answer = answers.get(id);
+      const observation = observations.get(id);
+      // A standalone excerpt cannot resolve a placeholder. Its exact binding remains in source_record.
+      if (!answer || !observation || !nonempty(answer.prompt) || !nonempty(answer.option_text) || /[{}]/u.test(answer.prompt)) return [];
+      const occurrence = occurrences.get(answer.occurrence_id);
+      return [{ question: answer.prompt, answer: answer.option_text, context: occurrence?.context ?? answer.context, basis: observation.basis, kind: answer.capture }];
+    }),
+  })) };
+}

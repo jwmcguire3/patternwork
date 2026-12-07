@@ -94,7 +94,7 @@
           "detail": {
             "type": "string",
             "minLength": 1,
-            "description": "The specific missing or incorrect personal premise, condition, identity or substantive analytical relationship, expressed from current writer view without inventing a source fact. Do not request a prewritten sentence for an implication licensed by the complete supplied premises."
+            "description": "The missing or incorrect personal premise, actual condition, identity or substantive analytical relationship. Add no source fact or reported status for an interpretation. A supported implication needs no prewritten sentence; omitting private proof commentary needs no formulation request."
           }
         },
         "required": [

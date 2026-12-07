@@ -1,4 +1,5 @@
 import {PRESENTATION_RUNTIME} from './pwrp71-presentation.ts';
+import {BOUNDARY_SYSTEM,boundarySchema,boundaryRulesDigest} from './pwrp71-boundary.ts';
 import {normalizeReferenceLists} from './pwrp71-bookkeeping.ts';
 import { formulationAuthoringSchema, FORMULATION_COMPILER } from './pwrp71-formulation-compiler.ts';
 import { collectSchemaAndGraph } from './pwrp71-formulation-diagnostics.ts';
@@ -12,7 +13,7 @@ export function layerKey(reportType:string): 'mapping'|'ifs'|'state'|'attachment
   switch(reportType){case 'MAP':return 'mapping';case 'IFS':return 'ifs';case 'PV':return 'state';case 'ATT':return 'attachment';case 'SYNTHESIS':return 'synthesis';default:throw new Error('Unknown report type');}
 }
 export function analysisDigest(source:Pwrp71SourcePackage, reportType:string, authoredContext:unknown, scopeGuidance:unknown, acceptedLayerGraphs:unknown = null):string {
-  return digest({runtime:FORMULATION_RUNTIME,compiler:FORMULATION_COMPILER,graph:CLAIM_GRAPH_VERSION,
+  return digest({runtime:FORMULATION_RUNTIME,boundary_rules:boundaryRulesDigest(),compiler:FORMULATION_COMPILER,graph:CLAIM_GRAPH_VERSION,
     shared:source.prompts.shared,analyst:source.prompts.formulation,layer:source.prompts[layerKey(reportType)],
     guide:source.constructGuide,schema:source.schemas.reportFormulation,
     authored_question_context:authoredContext,scope_guidance:scopeGuidance,
@@ -39,6 +40,7 @@ function narrativeInstructions(source:Pwrp71SourcePackage, reportType:string, co
   })].join('\n\n');
 }
 export function stageSystem(source:Pwrp71SourcePackage, reportType:string, stage:Stage, repair=false, context:NarrativePromptContext={}):string {
+  if(stage==='boundary')return BOUNDARY_SYSTEM;
   if(stage==='presentation')return source.prompts.presentation;
   const blocks=stage==='formulation'
     ? [source.prompts.shared,source.constructGuide,source.prompts[layerKey(reportType)],source.prompts.formulation]
@@ -50,7 +52,7 @@ export function stageSystem(source:Pwrp71SourcePackage, reportType:string, stage
 export function createStageChecker(source:Pwrp71SourcePackage, packet:JsonObject):(stage:Stage,value:Row,representation?:'authored'|'compiled')=>ValidationIssue[] {
   const ajv=new Ajv2020({allErrors:true,strict:false});
   const authoring=ajv.compile(formulationAuthoringSchema(source.schemas.reportFormulation as Row) as object);
-  const validators={formulation:ajv.compile(source.schemas.reportFormulation as object),narrative:ajv.compile(source.schemas.reportNarrative as object),presentation:ajv.compile(source.schemas.reportPresentation as object)};
+  const validators={formulation:ajv.compile(source.schemas.reportFormulation as object),narrative:ajv.compile(source.schemas.reportNarrative as object),presentation:ajv.compile(source.schemas.reportPresentation as object),boundary:ajv.compile(boundarySchema() as object)};
   return (stage,value,representation='compiled')=>{
     const problems:ValidationIssue[]=[];
     try {assertNoRespondentClassification(value);assertNoRespondentFullNameInGeneratedDraft(value);}catch(error){return [{code:'stage_privacy',path:'$',message:String(error)}];}
@@ -78,6 +80,6 @@ export function presentationRulesDigest(source:Pwrp71SourcePackage,reportType:st
 /** Same current-source schema/privacy/rules gate for every stored artifact consumer. */
 export function presentationArtifactRules(source:Pwrp71SourcePackage,packet:JsonObject,reportType:string){
   const check=createStageChecker(source,packet);
-  return {rulesSha256:presentationRulesDigest(source,reportType),check:(value:Row)=>check('presentation',value),
+  return {rulesSha256:presentationRulesDigest(source,reportType),boundaryRulesSha256:boundaryRulesDigest(),check:(value:Row)=>check('presentation',value),
     checkFormulation:(authored:Row,compiled:Row)=>[...check('formulation',authored,'authored'),...check('formulation',compiled,'compiled')]};
 }

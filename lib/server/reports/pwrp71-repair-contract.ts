@@ -100,7 +100,7 @@ export function priorNarrativeCriticism(review: Row): Row | undefined {
     .map(r => ({ problem: r.reason, edit_instruction: r.requested_change }));
   return tasks.length ? {
     tasks,
-    instruction: "These criticisms concern the previous draft's expression. Apply them where relevant to the new composition. Current writer_view supplies every personal and analytical premise, condition, identity and prospective distinction. Editorial derivation may use those complete premises without adding one. This criticism supplies no personal facts, old meanings or required arrangement.",
+    instruction: "These criticisms concern the previous draft's expression. Apply them using current reported experience, interpretations, possibilities and actual scope. Preserve substantive distinctions, emotional depth and outcomes; private proof commentary is not a reader meaning to restore. Editorial derivation adds no personal premise. Criticism supplies no personal facts, old meanings or required arrangement.",
   } : undefined;
 }
 
@@ -115,7 +115,7 @@ export function narrativeRepairBrief(review: Row, form: Row, draft: Row): Row {
       problem: t.problem, edit_instruction: t.edit_instruction,
       meaning_basis: rows(t.meaning_basis).map(b => ({ unit_id: b.unit_id, field: b.field, quote: selectedNarrativeUnits(form).find(u=>u.id===b.unit_id)![b.field] })),
     })),
-    instruction: "The passages are rejected writing, not new personal evidence. Edit using the materialized current meaning_basis fields and their exact applicability. Several fields may jointly license an implication without a unit prewriting the final sentence. Preserve all other valid commitments. Add no personal premise, import no private claims and combine no separately scoped expectations. Request formulation for an absent personal premise or substantive analytical relationship, not merely absent phrasing.",
+    instruction: "The passages are rejected writing, not new personal evidence. Use current materialized meaning_basis and actual applicability. Preserve experience, interpretive/prospective status, conditions, emotional depth and real outcomes. Private proof defenses in a field or plan can be omitted; they are not substantive meaning or a formulation gap. Several fields can jointly license an implication without prewritten phrasing. Add no personal premise, import no private claims or transfer scope. Request formulation for a missing substantive premise or relationship.",
   };
 }
 

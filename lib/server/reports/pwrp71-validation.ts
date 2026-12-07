@@ -53,16 +53,6 @@ function issue(code: string, path: string, message: string): ValidationIssue {
   return { code, path, message };
 }
 
-function index(rowsValue: readonly Record<string, unknown>[], key: string, label: string, issues: ValidationIssue[], path: string): Map<string, Record<string, unknown>> {
-  const output = new Map<string, Record<string, unknown>>();
-  rowsValue.forEach((row, i) => {
-    const id = row[key];
-    if (typeof id !== "string" || id.length === 0 || output.has(id)) issues.push(issue("duplicate_identity", `${path}[${i}].${key}`, `Missing or duplicate ${label} identity.`));
-    else output.set(id, row);
-  });
-  return output;
-}
-
 function packetBindingIssues(packet: JsonObject, snapshotId: string): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const p = packet as Record<string, unknown>;
@@ -86,6 +76,7 @@ function packetBindingIssues(packet: JsonObject, snapshotId: string): Validation
 function validateReaderTextDoesNotExposeOccurrenceIds(draft: Record<string, unknown>, packet: Record<string, unknown>, issues: ValidationIssue[]): void {
   const occurrenceIds = rows(packet.episodes).map((episode) => episode.id).filter((id): id is string => typeof id === "string" && id.length > 0);
   const readerText: Array<{ path: string; value: unknown }> = [
+    { path: "$.manuscript", value: draft.manuscript },
     { path: "$.title", value: draft.title },
     ...rows(draft.sections).flatMap((section, index) => [
       { path: `$.sections[${index}].heading`, value: section.heading },
@@ -109,6 +100,24 @@ function validateReaderTextDoesNotExposeOccurrenceIds(draft: Record<string, unkn
         issues.push(issue("reader_internal_occurrence_id", textPath, "Reader-facing text must use contextual labels instead of internal occurrence identifiers."));
         break;
       }
+    }
+  }
+}
+
+function validateManuscriptDoesNotExposeSourceIds(draft: Pwrp71ReportDraft, packet: Record<string, unknown>, issues: ValidationIssue[]): void {
+  if (draft.report_type !== "IFS" || typeof draft.manuscript !== "string") return;
+  const identifiers = [
+    packet.snapshot_id, packet.packet_id,
+    ...rows(packet.observations).flatMap(row => [row.id, row.response_id, row.administration_id]),
+    ...rows(packet.referent_scopes).map(row => row.person_id),
+    ...rows(packet.sequence_edges).map(row => row.id),
+  ];
+  for (const identifier of new Set(identifiers)) {
+    if (typeof identifier !== "string" || !identifier) continue;
+    const escaped = identifier.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    if (new RegExp(`(?:^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, "iu").test(draft.manuscript)) {
+      issues.push(issue("reader_internal_source_id", "$.manuscript", "The manuscript must use ordinary language in place of internal source identifiers."));
+      break;
     }
   }
 }
@@ -147,6 +156,7 @@ export function validatePwrp71ReportDraft(input: {
   }
   validatePwrp71ClaimGraph(draft, packet, issues);
   validateReaderTextDoesNotExposeOccurrenceIds(draft, packet, issues);
+  validateManuscriptDoesNotExposeSourceIds(draft, packet, issues);
   if (issues.length) return { ok: false, issues };
 
   const reportMarkdown = renderPwrp71Markdown(draft);

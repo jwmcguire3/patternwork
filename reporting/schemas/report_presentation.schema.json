@@ -13,7 +13,7 @@
         "text": {
           "type": "string",
           "minLength": 1,
-          "description": "Choose the recognizable starting concern, a specific closing understanding derived from complete supplied personal premises, and what the body must develop to earn it. The recognition need not be prewritten in a unit. No additional personal premise, motive, cause, history or scope is authorized; do not select an inventory of final summaries as the destination."
+          "description": "The experience, protective concerns and relationships to develop, and how later material deepens the reader's understanding. Preserve actual scope and reported, interpretive or prospective status. No new personal premise or required revelation."
         },
         "unit_ids": {
           "type": "array",
@@ -39,7 +39,7 @@
           "reader_gain": {
             "type": "string",
             "minLength": 1,
-            "description": "The change or deepening of understanding this movement achieves from supplied commitments, without a new personal premise. Preserve important independent experience without inventing a link; a note conclusion does not need its own gain."
+            "description": "The substantive understanding this movement develops about the relevant experience, function or relationship. Preserve independent experience and add no personal premise."
           },
           "unit_ids": {
             "type": "array",
@@ -53,7 +53,7 @@
           "approach": {
             "type": "string",
             "minLength": 1,
-            "description": "Allocate experience, emotional development, bounded shared scope and returns to earn the gain and whole-account destination. Do not copy the facts or reader_gain again. A purposeful recap is allowed, but prospective notes do not commission a closing inventory; preserve their unique substance wherever useful. Never transfer scope, expectation, outcome or referent."
+            "description": "Choose this movement's entry point, emotional and explanatory development, and connection to surrounding passages. Editorial decisions guide composition; the article expresses the experience and meaning itself. Preserve actual uncertainty, conditions and outcomes. No required maxim, uplift or closing inventory."
           }
         },
         "required": [

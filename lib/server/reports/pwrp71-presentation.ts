@@ -9,16 +9,17 @@ export interface PresentationBinding {
   writer_view_sha256: string;
   input_sha256: string;
   presentation_rules_sha256: string;
+  planner_admission_sha256: string;
 }
 
 export interface PresentationEnvelope {
-  contract: "PWRP-PRESENTATION-ENVELOPE-1";
+  contract: "PWRP-PRESENTATION-ENVELOPE-2";
   binding: PresentationBinding;
   presentation: Row;
   content_sha256: string;
 }
 
-export const PRESENTATION_RUNTIME = "pwrp71-presentation-5-premise-grounded-composition";
+export const PRESENTATION_RUNTIME = "pwrp71-presentation-9-admitted-composition";
 export const PRESENTATION_CONTRACT = "PWRP-PRESENTATION-2" as const;
 
 /** The contract is bound by the runtime request and added after authoring. */
@@ -32,7 +33,7 @@ export function preparePresentation(value: Row): Row {
   return { ...normalized, presentation_contract: PRESENTATION_CONTRACT };
 }
 
-const bindingKeys = ["formulation_sha256", "writer_view_sha256", "input_sha256", "presentation_rules_sha256"] as const;
+const bindingKeys = ["formulation_sha256", "writer_view_sha256", "input_sha256", "presentation_rules_sha256", "planner_admission_sha256"] as const;
 const digestPattern = /^[a-f0-9]{64}$/u;
 
 function object(value: unknown): Row | undefined {
@@ -111,7 +112,7 @@ export function presentationIssues(view: Row, presentation: Row): Issue[] {
 
 export function sealPresentation(presentation: Row, binding: PresentationBinding): PresentationEnvelope {
   const payload = {
-    contract: "PWRP-PRESENTATION-ENVELOPE-1" as const,
+    contract: "PWRP-PRESENTATION-ENVELOPE-2" as const,
     binding: { ...binding },
     presentation: structuredClone(presentation),
   };
@@ -127,10 +128,10 @@ export function presentationEnvelopeIssues(value: unknown, expected: Partial<Pre
   if (Object.keys(envelope).some((key) => !envelopeKeys.includes(key)) || envelopeKeys.some((key) => !(key in envelope))) {
     add("presentation_envelope_shape", "$", "Presentation envelope must contain exactly its four contract fields.");
   }
-  if (envelope.contract !== "PWRP-PRESENTATION-ENVELOPE-1") add("presentation_envelope_contract", "$.contract", "Presentation envelope contract is invalid.");
+  if (envelope.contract !== "PWRP-PRESENTATION-ENVELOPE-2") add("presentation_envelope_contract", "$.contract", "Presentation envelope contract is invalid.");
   const binding = object(envelope.binding);
   if (!binding || Object.keys(binding).some((key) => !bindingKeys.includes(key as typeof bindingKeys[number])) || bindingKeys.some((key) => !binding || !(key in binding))) {
-    add("presentation_envelope_binding", "$.binding", "Binding must contain exactly the four presentation digest fields.");
+    add("presentation_envelope_binding", "$.binding", "Binding must contain exactly the current presentation and planner-admission digest fields.");
   }
   for (const key of bindingKeys) {
     const valueAtKey = binding?.[key];

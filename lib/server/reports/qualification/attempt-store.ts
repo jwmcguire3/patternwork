@@ -1,3 +1,4 @@
+import type { ValidationIssue } from "../../../question-engine/types.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { open, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -71,8 +72,11 @@ export interface QualificationAttemptRecord {
   readonly validation?: { readonly ok: boolean; readonly issues: readonly { readonly code: string; readonly path: string; readonly message: string }[]; readonly draftSha256?: string };
   readonly reviewReceipt?: Record<string, unknown>;
   readonly formulationReceipt?: { readonly formulationSha256: string; readonly analysisSha256: string };
+  readonly sourceAnnotationReceipt?: { readonly annotationSha256: string };
+  readonly sourceStageDiagnostics?: readonly { readonly stage: string; readonly issues: readonly ValidationIssue[] }[];
   readonly formulationDiagnostics?: readonly Record<string, unknown>[];
   readonly presentationDiagnostics?: readonly Record<string, unknown>[];
+  readonly boundaryAdmissions?: readonly Record<string, unknown>[];
   readonly presentationReceipt?: { readonly presentationSha256:string; readonly formulationSha256:string; readonly writerViewSha256:string; readonly inputSha256:string; readonly presentationRulesSha256:string };
   readonly repairDecisions?: readonly { readonly reason: "draft_validation" | "review_revise"; readonly issueCount: number }[];
 }
@@ -196,8 +200,8 @@ function isReportDevCandidateAdmission(
     || candidateId !== candidate.id || !/^attempt-[1-9][0-9]*$/u.test(ordinal ?? "") || extra.length !== 0) return false;
   const reviewPhase = phase === "review" || phase === "review_after_repair" || phase === "review_retry";
   const expectedSchemaNames = reviewPhase
-    ? ["patternwork_ifs_pwrp71_review_candidate_9"]
-    : ["patternwork_ifs_pwrp71_formulation_7", "patternwork_ifs_pwrp71_presentation_2", "patternwork_ifs_pwrp71_narrative_4"];
+    ? ["patternwork_ifs_pwrp71_source_review_1"]
+    : ["patternwork_ifs_pwrp71_manuscript_1", "patternwork_ifs_pwrp71_annotation_1"];
   return request.model === candidate.model
     && request.reasoningEffort === candidate.reasoningEffort
     && request.maxOutputTokens === candidate.maxOutputTokens
@@ -377,7 +381,13 @@ export abstract class QualificationAttemptStoreBase {
     await this.mutate((attempts) => {
       const record = attempts.find((attempt) => attempt.attemptId === attemptId);
       if (!record) throw new QualificationAttemptError("resume_conflict", `Generation evidence references missing provider attempt ${attemptId}.`);
-      const nextRecord: QualificationAttemptRecord = event.type === "presentation_validation"
+      const nextRecord: QualificationAttemptRecord = event.type === 'source_stage_validation'
+        ? {...record, sourceStageDiagnostics: [...(record.sourceStageDiagnostics ?? []), {stage: event.stage, issues: structuredClone(event.issues)}]}
+        : event.type === 'source_annotation_saved'
+        ? {...record, sourceAnnotationReceipt: {annotationSha256: event.annotationSha256}}
+        : event.type === 'boundary_admission'
+        ? {...record,boundaryAdmissions:[...(record.boundaryAdmissions??[]),structuredClone(event.diagnostics)]}
+        : event.type === "presentation_validation"
         ? {...record,presentationDiagnostics:[...(record.presentationDiagnostics??[]),structuredClone(event.diagnostics)]}
         : event.type === "presentation_saved"
           ? {...record,presentationReceipt:{presentationSha256:event.presentationSha256,formulationSha256:event.formulationSha256,writerViewSha256:event.writerViewSha256,inputSha256:event.inputSha256,presentationRulesSha256:event.presentationRulesSha256}}

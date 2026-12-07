@@ -1,5 +1,3 @@
-import {presentationArtifactRules} from '../reports/pwrp71-formulation-integration.ts';
-import type {PresentationEnvelope} from '../reports/pwrp71-presentation.ts';
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,8 +13,7 @@ import { validatePwqe6ReportDraft, validatePwqe6ArtifactLineage } from "../repor
 import { loadPwqe5SourcePackage } from "../reports/pwqe6-source.ts";
 import type { Pwqe6ReportArtifact } from "../reports/types.ts";
 import type { Pwrp71ReportArtifact } from "../reports/pwrp71-validation.ts";
-import { validatePwrp71ReportDraft } from "../reports/pwrp71-validation.ts";
-import { analystSource, artifactFormulationIssues, attachFormulation, type FormulationEnvelope } from "../reports/pwrp71-formulation-core.ts";
+import { validateCurrentPwrp71Artifact } from "../reports/pwrp71-artifact.ts";
 import { loadPwqe51SourcePackage } from "../../question-engine/pwqe51-source.ts";
 import { loadPwrp71SourcePackage } from "../reports/pwrp71-source.ts";
 import { preparePwrp71Request } from "../reports/pwrp71-adapter.ts";
@@ -30,6 +27,11 @@ const PAGE_WIDTH = 612;
 const PAGE_HEIGHT = 792;
 const MARGIN = 58;
 const CONTENT_BOTTOM = PAGE_HEIGHT - 54;
+// PDFKit advances its text cursor by a fractional line height after the final
+// glyph can still fit above the configured body boundary. Reserve a few
+// points for that advance so automatic paragraph continuation never leaves
+// the cursor outside the renderer's independently checked content region.
+const PDF_FLOW_BOTTOM_MARGIN = 58;
 const MAX_PAGES = 80;
 
 function popplerCommand(environmentName: "PDFTOTEXT_PATH" | "PDFINFO_PATH" | "PDFTOPPM_PATH", fallback: string): string {
@@ -97,7 +99,7 @@ export function verifyExtractedText(sourceMarkdown: string, extractedText: strin
 
 export function renderMarkdownPdf(markdown: string, title: string): Promise<RenderedPdf> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "LETTER", margins: { top: MARGIN, bottom: 54, left: MARGIN, right: MARGIN }, bufferPages: true, compress: false, info: { Title: title, Author: "Patternwork", Subject: "Validated Patternwork assessment report" } });
+    const doc = new PDFDocument({ size: "LETTER", margins: { top: MARGIN, bottom: PDF_FLOW_BOTTOM_MARGIN, left: MARGIN, right: MARGIN }, bufferPages: true, compress: false, info: { Title: title, Author: "Patternwork", Subject: "Validated Patternwork assessment report" } });
     const chunks: Buffer[] = [];
     let renderedLineCount = 0;
     let finalPageCount = 0;
@@ -244,11 +246,8 @@ export async function renderAndVerifyCanonicalPdf(input: RenderCanonicalPdfInput
       loadPwrp71SourcePackage(input.workspaceRoot),
     ]);
     const prepared = preparePwrp71Request({ packet, reportType: input.reportType, questionSource, reportSource, acceptedLayers: input.acceptedLayers, canonicalResponseEvidence: input.canonicalResponseEvidence });
-    const validation = validatePwrp71ReportDraft({ value: artifact.draft, reportType: input.reportType, snapshotId: input.snapshotId, packet, source: reportSource });
-    const formulationIssues = artifactFormulationIssues(artifact,analystSource({...packet,accepted_layers:input.acceptedLayers??{}}),presentationArtifactRules(reportSource,packet,input.reportType));
-    const reconstructed = validation.ok && formulationIssues.length === 0
-      ? attachFormulation(validation.value, artifact.formulation as unknown as FormulationEnvelope,artifact.presentation as unknown as PresentationEnvelope)
-      : undefined;
+    const validation = validateCurrentPwrp71Artifact({ value: artifact, reportType: input.reportType, snapshotId: input.snapshotId, packet, source: reportSource, acceptedLayers: input.acceptedLayers });
+    const reconstructed = validation.ok ? validation.value : undefined;
     const artifactDigest = (artifact.digests as JsonObject).artifact_sha256;
     const artifactWithoutDigests = Object.fromEntries(Object.entries(artifact).filter(([key]) => key !== "digests"));
     if (!prepared.ok || !validation.ok || !reconstructed
@@ -258,13 +257,12 @@ export async function renderAndVerifyCanonicalPdf(input: RenderCanonicalPdfInput
       || reconstructed.digests.artifact_sha256 !== artifactDigest
       || artifactDigest !== sha256Canonical(artifactWithoutDigests)
     ) {
-      // `validatePwrp71ReportDraft` reconstructs the canonical release artifact.
+      // The current artifact validator reconstructs the canonical release artifact.
       // Packet adapter validation is also required here so a source-valid report
       // cannot be rendered from a modified observation envelope.
       if (!prepared.ok) throw new Error(`PWRP 7.1 packet is not renderable: ${JSON.stringify(prepared.issues)}`);
       const issues = !validation.ok ? validation.issues
-        : formulationIssues.length ? formulationIssues
-          : [{ code: "artifact_digest", path: "$.digests", message: "Artifact digest or reconstructed fields do not match." }];
+        : [{ code: "artifact_digest", path: "$.digests", message: "Artifact digest or reconstructed fields do not match." }];
       throw new Error(`PWRP 7.1 artifact is not validator-clean: ${JSON.stringify(issues)}`);
     }
   } else if (input.contractVersion === "v6") {

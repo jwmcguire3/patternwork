@@ -11,6 +11,7 @@ import { PWQE51_RELEASE_IDENTITY } from "../../question-engine/pwqe51-source.ts"
 import { PWRP71_RELEASE_MANIFEST_SHA256, type Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 import { draftAnchorCatalog } from "./pwrp71-review-anchors.ts";
+import { prepareIfsReview, validateIfsReview } from "./pwrp71-source-review.ts";
 
 const REVIEW_RUNTIME_FIELDS = ["review_contract", "report_release", "reviewed_formulation_sha256", "reviewed_draft_sha256", "reviewed_evidence_sha256"] as const;
 
@@ -76,6 +77,7 @@ function normalizedAdvice(value: unknown, draft: Pwrp71ReportArtifact["draft"]):
 
 /** Check raw boundary content first, discard only malformed optional advice, then bind trusted request identity. */
 export function preparePwrp71Review(value: unknown, artifact: Pwrp71ReportArtifact, packet: JsonObject, source: Pwrp71SourcePackage): JsonObject {
+  if (artifact.report_type === "IFS") return prepareIfsReview(value, artifact, packet, source);
   assertNoRespondentClassification(value);
   assertNoRespondentFullName(value);
   assertNoRespondentIdentityFields(value);
@@ -218,6 +220,7 @@ export function validatePwrp71Review(input: {
   readonly source: Pwrp71SourcePackage;
   readonly acceptedLayers?:Readonly<Record<string,JsonObject>>;
 }): ValidationResult<Pwrp71StructuralReviewReceipt> {
+  if (input.artifact.report_type === "IFS") return validateIfsReview(input);
   const issues: ValidationIssue[] = [];
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   const validate = ajv.compile(input.source.schemas.reportReview as object);

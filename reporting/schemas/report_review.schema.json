@@ -324,7 +324,7 @@
           "edit_instruction": {
             "type": "string",
             "minLength": 1,
-            "description": "Concrete prose correction licensed by complete current writer-visible commitments and scope. Multiple meaning_basis fields may jointly license an editorial implication without a unit prewriting the final sentence. Add no personal premise, unsupported inference or scope transfer; missing personal or substantive analytical premises require formulation."
+            "description": "Concrete prose correction licensed by current writer meanings and actual scope. Preserve reported, interpretive and prospective status; multiple meaning_basis fields can jointly license an implication. Removing private proof defenses does not remove substantive meaning, even when commentary was bundled into a selected field. Retain lived uncertainty and actual outcomes. Add no personal premise or scope transfer; missing substantive premises require formulation. No intimate narrator or revelatory ending is required."
           },
           "meaning_basis": {
             "type": "array",

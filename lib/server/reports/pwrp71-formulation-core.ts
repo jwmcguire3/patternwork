@@ -10,10 +10,13 @@ import { createHash } from 'node:crypto';
 import { portraitFormulationIssues, editorialReviewIssues, selectionReviewIssues, isNarratable, selectedNarrativeUnits } from './pwrp71-portrait-quality.ts';
 import { repairRoutingIssues, narrativeRepairBrief, priorNarrativeCriticism, canCorrectReview, reviewCorrectionIssues, type ReviewCorrection } from './pwrp71-repair-contract.ts';
 import { developmentContinuity } from './pwrp71-development-continuity.ts';
+import {createBoundaryRequest,boundaryOutputIssues,sealBoundaryAdmission,boundaryReceiptIssues,boundaryRepairOwner,boundaryRepairLocations,boundaryDigest,type BoundaryReceipt,type BoundaryOutput,type Crossing} from './pwrp71-boundary.ts';
 export type Row = Record<string, any>;
 export interface Issue { code: string; path: string; message: string }
-export type Stage = 'formulation' | 'presentation' | 'narrative';
-export const FORMULATION_RUNTIME = 'pwrp71-meaning-first-12-premise-grounded-composition';
+export type Stage = 'formulation' | 'presentation' | 'narrative' | 'boundary';
+export const FORMULATION_RUNTIME = 'pwrp71-meaning-first-17-admitted-provider-view';
+export const PIPELINE_CALL_LIMIT = 32;
+export interface BoundaryAdmissions {planner:BoundaryReceipt;writer:BoundaryReceipt}
 export interface Binding {
   report_type: string; report_release: string; release_id: string;
   snapshot_id: string; evidence_sha256: string; analysis_sha256: string;
@@ -80,6 +83,12 @@ export function analystSource(input: Row): Row {
 export function providerFormulation(form: Row): Row {
   const { name_registry, ...rest } = form;
   return { ...rest, label_registry: rows(name_registry).map(({ name, ...r }) => ({ ...r, label: name })) };
+}
+/** Validated generated labels use the same provider-safe aliases as review and
+ * revision inputs. This is a key projection, never identity scrubbing. */
+export function providerBoundaryFormulation(envelope:FormulationEnvelope):Row {
+  return {...structuredClone(envelope),authored_formulation:authoredForRevision(envelope.authored_formulation),
+    formulation:providerFormulation(envelope.formulation)};
 }
 export function writerView(form: Row): Row {
   // Composition receives selected meanings and their actual scope. Private
@@ -191,7 +200,7 @@ export function narrativeIssues(form: Row, narrative: Row): Issue[] {
   out.push(...narrativeLeakage(text));
   return out;
 }
-export function compileNarrative(form: Row, narrative: Row, formulationSha: string, presentationSha: string): Row {
+export function compileNarrative(form: Row, narrative: Row, formulationSha: string, presentationSha: string, writerAdmissionSha:string): Row {
   if(rows(narrative.formulation_requests).length)throw new Error('A narrative requesting reformulation cannot be compiled for delivery.');
   const problems=narrativeIssues(form,narrative);if(problems.length)throw new Error(JSON.stringify(problems));
   const unitById=new Map(rows(form.units).map(u=>[u.id,u]));
@@ -209,18 +218,20 @@ export function compileNarrative(form: Row, narrative: Row, formulationSha: stri
   const claimed=new Set(supports(usedUnits.map(u=>u.id)));
   const entityIds=new Set(usedUnits.flatMap(u=>ids(u.entity_ids)));
   const metadata=Object.fromEntries(['report_release','release_id','snapshot_id','evidence_sha256','report_type'].map(k=>[k,form[k]]));
-  return {...metadata, formulation_sha256:formulationSha,presentation_sha256:presentationSha,title:narrative.title,title_claim_ids:titleClaims,content_status:'complete',sections,
+  return {...metadata, formulation_sha256:formulationSha,presentation_sha256:presentationSha,writer_admission_sha256:writerAdmissionSha,title:narrative.title,title_claim_ids:titleClaims,content_status:'complete',sections,
     claims:rows(form.claims).filter(c=>claimed.has(c.id)),name_registry:names.filter(n=>entityIds.has(n.name_id)),
     relationships:rows(form.relationships).filter(r=>entityIds.has(r.from_name_id)&&entityIds.has(r.to_name_id)&&ids(r.claim_ids).every(id=>claimed.has(id))),reflection_questions:[]};
 }
 /** Persist the private analytical and presentation envelopes in the artifact digest. */
-export function attachFormulation<A extends Row>(artifact:A, envelope:FormulationEnvelope,presentation:PresentationEnvelope):A {
+export function attachFormulation<A extends Row>(artifact:A, envelope:FormulationEnvelope,presentation:PresentationEnvelope,admissions:BoundaryAdmissions):A {
   const {digests:oldDigests,...contents}=artifact;
-  const withFormulation={...contents,formulation:envelope,presentation};
+  if(!admissions?.planner||!admissions?.writer)throw new Error('Current composition admission receipts are required.');
+  const withFormulation={...contents,formulation:envelope,presentation,composition_admission:structuredClone(admissions)};
   return {...withFormulation,digests:{...oldDigests,artifact_sha256:digest(withFormulation)}} as unknown as A;
 }
 export interface PresentationArtifactRules {
   rulesSha256:string;
+  boundaryRulesSha256:string;
   check:(presentation:Row)=>Issue[];
   checkFormulation:(authored:Row,compiled:Row)=>Issue[];
 }
@@ -241,6 +252,17 @@ export function artifactFormulationIssues(artifact:Row, source:Row|undefined, ru
     if(rows(presentation.presentation.formulation_requests).length)out.push(issue('artifact_presentation_request','$.presentation','An unresolved presentation cannot accompany a delivered report.'));}
   if(draft.presentation_sha256!==presentation?.content_sha256)out.push(issue('artifact_presentation_binding','$.draft.presentation_sha256','Draft must bind to its exact presentation envelope.'));
   if(draft.formulation_sha256!==seed.content_sha256)out.push(issue('artifact_formulation_binding','$.draft.formulation_sha256','Draft and formulation differ.'));
+  const admissions=plain(artifact.composition_admission);
+  const expected={evidence_sha256:seed.binding.evidence_sha256,analysis_sha256:seed.binding.analysis_sha256,
+    formulation_sha256:boundaryDigest(providerBoundaryFormulation(seed)),rules_sha256:rules.boundaryRulesSha256};
+  for(const crossing of ['planner','writer'] as const){
+    out.push(...boundaryReceiptIssues(admissions[crossing],{...expected,crossing}).map(e=>({...e,code:`artifact_${e.code}`,path:`$.composition_admission.${crossing}${e.path.slice(1)}`})));
+    if(admissions[crossing]?.candidate&&digest(admissions[crossing].candidate.writer_view??null)!==digest(writerView(form)))out.push(issue('artifact_boundary_view',`$.composition_admission.${crossing}`,'Recorded admission must contain the exact current writer view.'));
+  }
+  if(presentation?.binding?.planner_admission_sha256!==admissions.planner?.content_sha256||presentation?.binding?.input_sha256!==admissions.planner?.candidate_sha256)out.push(issue('artifact_planner_admission','$.presentation','Presentation must bind to its exact planner-input admission.'));
+  if(draft.writer_admission_sha256!==admissions.writer?.content_sha256)out.push(issue('artifact_writer_admission','$.draft.writer_admission_sha256','Draft must bind to its exact writer-input admission.'));
+  if(admissions.writer?.candidate&&digest(admissions.writer.candidate.presentation_brief??null)!==digest(presentation?.presentation??null))out.push(issue('artifact_boundary_plan','$.composition_admission.writer','Writer admission must contain this exact plan.'));
+  if(admissions.planner?.context?.source_sha256!==admissions.writer?.context?.source_sha256)out.push(issue('artifact_boundary_source','$.composition_admission','Both admissions must record the same exact source context.'));
   for(const k of ['report_type','report_release','release_id','snapshot_id','evidence_sha256'])if(draft[k]!==form[k]||form[k]!==plain(seed.binding)[k])out.push(issue('artifact_formulation_binding',`$.formulation.${k}`,'Formulation must bind to this report and evidence.'));
   for(const [field,key] of [['claims','id'],['name_registry','name_id'],['relationships','id']]){
     const originals=new Map(rows(form[field]).map(r=>[r[key],r]));
@@ -251,130 +273,204 @@ export function artifactFormulationIssues(artifact:Row, source:Row|undefined, ru
 export function reviewRoutingIssues(review:Row, form:Row, draft:Row):Issue[] {
   return [...repairRoutingIssues(review,form,draft),...selectionReviewIssues(review,form)];
 }
-export interface StageResponse { ok:boolean; output?:Row; finishReason?:string; message?:string }
+export interface StageResponse { ok:boolean; output?:Row; finishReason?:string; message?:string; attemptId?:string }
 export interface ReviewResult { ok:boolean; verdict?:'accept'|'revise'|'invalid_input'; review?:Row; issues?:Issue[] }
 export interface PipelineOptions<A> {
   binding:Binding; manifest:string; source:Row; seed?:FormulationEnvelope;
   presentationRulesSha256:string;
+  boundaryRulesSha256:string;
   savePresentation:(presentation:PresentationEnvelope)=>Promise<void>;
   onPresentationDiagnostics?:(event:Row)=>Promise<void>|void;
+  onBoundaryDiagnostics?:(event:Row)=>Promise<void>|void;
   call:(stage:Stage, data:Row, repair:boolean)=>Promise<StageResponse>;
   check:(stage:Stage, value:Row, representation?:'authored'|'compiled')=>Issue[];
   /** Local diagnostic event; no new provider call and no raw identity exposure. */
   onFormulationDiagnostics?:(event:Row)=>Promise<void>|void;
-  validateDraft:(draft:Row, envelope:FormulationEnvelope, presentation:PresentationEnvelope)=>Promise<{ok:true;artifact:A}|{ok:false;issues:Issue[]}>;
+  validateDraft:(draft:Row, envelope:FormulationEnvelope, presentation:PresentationEnvelope, admissions:BoundaryAdmissions)=>Promise<{ok:true;artifact:A}|{ok:false;issues:Issue[]}>;
   review:(artifact:A, envelope:FormulationEnvelope, revised:boolean, correction?:ReviewCorrection, preservationBrief?:Row)=>Promise<ReviewResult>;
   saveFormulation:(form:FormulationEnvelope)=>Promise<void>;
 }
-export type PipelineResult<A> = {ok:true;artifact:A;formulation:FormulationEnvelope;presentation:PresentationEnvelope;narrative:Row}|{ok:false;code:string;issues:Issue[]};
-/** Four ordinary calls: formulation, presentation, narrative and review.
- * <=1 structural correction per stage/pass; <=1 semantic revision pass;
- * <=1 bookkeeping correction per unchanged review. Maximum sixteen calls.
+export type PipelineResult<A> = {ok:true;artifact:A;formulation:FormulationEnvelope;presentation:PresentationEnvelope;narrative:Row;admissions:BoundaryAdmissions}|{ok:false;code:string;issues:Issue[]};
+/** Six ordinary calls: formulation, planner admission, presentation, writer
+ * admission, narrative, source review. Two authored slots per stage/pass include
+ * boundary regeneration; one semantic revision and one review-format correction.
+ * Inspection never rewrites content and has no format retry. Shared ceiling32.
  */
 export async function runFormulationPipeline<A>(o:PipelineOptions<A>):Promise<PipelineResult<A>> {
   const fail=(code:string,issues:Issue[]=[]):PipelineResult<A>=>({ok:false,code,issues});
-  let envelope=o.seed; let narrative:Row|undefined;
+  let providerCalls=0;
+  function immutable<T>(value:T):T {
+    const cloned=structuredClone(value);
+    function freeze(v:any):void {if(v&&typeof v==='object'){Object.values(v).forEach(freeze);Object.freeze(v);}}
+    freeze(cloned);return cloned;
+  }
+  const invoke=async(stage:Stage,data:Row,repair:boolean):Promise<StageResponse>=>{
+    if(providerCalls>=PIPELINE_CALL_LIMIT)return {ok:false,message:'Shared pipeline call ceiling reached.'};
+    providerCalls++;return o.call(stage,immutable(data),repair);
+  };
+  const inspectReview:PipelineOptions<A>['review']=async(artifact,form,revised,correction,preservation)=>{
+    if(providerCalls>=PIPELINE_CALL_LIMIT)return {ok:false,issues:[issue('pipeline_call_limit','$','Shared pipeline call ceiling reached.')]};
+    providerCalls++;return o.review(artifact,form,revised,correction,preservation);
+  };
+  const safeLocations=(errors:Issue[])=>errors.map(e=>({code:/^[a-zA-Z0-9_]+$/.test(e.code)?e.code:'invalid_output',
+    path:/^[A-Za-z0-9_$./~\[\]-]+$/.test(e.path)?e.path:'$'}));
+  const correction=(locations:Row[])=>({instruction:'Return a complete replacement from the current supplied meanings. Correct the listed locations while preserving every substantive experience, condition, outcome and insight.',locations});
+  let envelope=o.seed;let narrative:Row|undefined;
   let target:'formulation'|'narrative'='formulation';let feedback:Row|undefined;let editorialFeedback:Row|undefined;
   if(envelope){
     const bad=seedIssues(envelope,o.binding);if(bad.length)return fail('formulation_seed_rejected',bad);
-    const authoringErrors=o.check('formulation',envelope.authored_formulation,'authored');
-    if(authoringErrors.some(e=>e.code==='stage_privacy'))return fail('formulation_seed_rejected',authoringErrors);
-    const errors=uniqueDiagnostics([...authoringErrors,...compilationIntegrityIssues(envelope.authored_formulation,envelope.formulation,envelope.compilation,o.source),
+    const authored=o.check('formulation',envelope.authored_formulation,'authored');
+    const errors=uniqueDiagnostics([...authored,...compilationIntegrityIssues(envelope.authored_formulation,envelope.formulation,envelope.compilation,o.source),
       ...o.check('formulation',envelope.formulation),...validateFormulationMeaning(envelope.formulation,o.binding,o.source)]);
     if(errors.length)return fail('formulation_seed_rejected',errors);
   }
-  for(let pass=0;pass<2;pass++){
+  semantic:for(let pass=0;pass<2;pass++){
+    const counts={formulation:0,presentation:0,narrative:0};
     const priorFormulation=pass>0&&target==='formulation'?envelope?.formulation:undefined;
-    if(!envelope|| (pass>0&&target==='formulation')){
-      let previous:Row|undefined;let errors:Issue[]=[];let accepted:CompiledFormulation|undefined;
-      let repairDiagnostics:Row|undefined;
-      for(let attempt=0;attempt<2;attempt++){
-        const response=await o.call('formulation',{source:o.source,binding:o.binding,...(feedback?{feedback}:{}),
-          ...(previous?{rejected_output:previous,validator_feedback:errors,repair_diagnostics:repairDiagnostics}: {})},pass>0||attempt>0);
-        if(!response.ok||response.finishReason!=='stop'||!response.output)return fail('incomplete_or_failed_formulation');
+    let errors:Issue[]=[];
+    async function authorFormulation(boundaryFeedback?:Row):Promise<string|undefined>{
+      let previous:Row|undefined;let repairDiagnostics:Row|undefined;
+      while(counts.formulation<2){
+        const attempt=counts.formulation++;
+        const response=await invoke('formulation',{source:o.source,binding:o.binding,...(feedback?{feedback}:{}),
+          ...(boundaryFeedback?{boundary_feedback:boundaryFeedback,previous_formulation:authoredForRevision(envelope!.authored_formulation)}:{}),
+          ...(previous?{rejected_output:previous,validator_feedback:errors,repair_diagnostics:repairDiagnostics}:{})},pass>0||attempt>0);
+        if(!response.ok||response.finishReason!=='stop'||!response.output){errors=[issue('formulation_response','$',response.message??'Formulation response was incomplete.')];return 'incomplete_or_failed_formulation';}
         previous=structuredClone(response.output);
-        const authoredIssues=o.check('formulation',previous,'authored');
-        if(authoredIssues.some(i=>i.code==='stage_privacy'))return fail('formulation_privacy',authoredIssues);
+        const authored=o.check('formulation',previous,'authored');
+        if(authored.some(i=>i.code==='stage_privacy')){errors=authored;return 'formulation_privacy';}
         const prepared=compileFormulation(previous,o.source,o.binding);
-        const canonicalIssues=o.check('formulation',prepared.value,'compiled');
-        if(canonicalIssues.some(i=>i.code==='stage_privacy'))return fail('formulation_privacy',canonicalIssues);
-        const applicable=applicableGraphDiagnostics(canonicalIssues,prepared.value,prepared.blocked_claim_ids);
-        errors=uniqueDiagnostics([...authoredIssues,...prepared.issues,...applicable.issues,...validateFormulationMeaning(prepared.value,o.binding,o.source)]);
+        const canonical=o.check('formulation',prepared.value,'compiled');
+        if(canonical.some(i=>i.code==='stage_privacy')){errors=canonical;return 'formulation_privacy';}
+        const applicable=applicableGraphDiagnostics(canonical,prepared.value,prepared.blocked_claim_ids);
+        errors=uniqueDiagnostics([...authored,...prepared.issues,...applicable.issues,...validateFormulationMeaning(prepared.value,o.binding,o.source)]);
         repairDiagnostics={...formulationRepairDiagnostics(errors,prepared.blocked_claim_ids),deferred_checks:applicable.deferred};
-        await o.onFormulationDiagnostics?.({pass,attempt,authored_sha256:prepared.derivation.authored_sha256,
-          compiled_sha256:prepared.derivation.compiled_sha256,compiled_reference_additions:prepared.derivation.claims.reduce((n,c)=>n+c.added_evidence_ids.length+c.added_counterevidence_ids.length,0),
+        await o.onFormulationDiagnostics?.({pass,attempt,authored_sha256:prepared.derivation.authored_sha256,compiled_sha256:prepared.derivation.compiled_sha256,
+          compiled_reference_additions:prepared.derivation.claims.reduce((n,c)=>n+c.added_evidence_ids.length+c.added_counterevidence_ids.length,0),
           issues:structuredClone(errors),blocked_claim_ids:prepared.blocked_claim_ids,repair_diagnostics:repairDiagnostics});
-        if(prepared.issues.some(i=>i.code.startsWith('compiler_source_')))return fail('formulation_source_integrity',errors);
-        if(!errors.length){accepted=prepared;break;}
+        if(prepared.issues.some(i=>i.code.startsWith('compiler_source_')))return 'formulation_source_integrity';
+        if(!errors.length){envelope=sealFormulation(prepared,o.binding,o.manifest);await o.saveFormulation(structuredClone(envelope));return undefined;}
       }
-      if(!accepted)return fail('formulation_validation',errors);
-      envelope=sealFormulation(accepted,o.binding,o.manifest);await o.saveFormulation(envelope);
+      return 'formulation_validation';
     }
-    const form=envelope.formulation;let errors:Issue[]=[];let written:Row|undefined;
-    const challenged=[...rows(plain(feedback).review?.issues),...rows(plain(feedback).narrator_requests)].flatMap(r=>ids(r.unit_ids));
-    const preservationBrief=priorFormulation?developmentContinuity(priorFormulation,form,writerView(priorFormulation),writerView(form),challenged):undefined;
-    // The reviewer retains qualified reader gains. The writer preserves their
-    // approved meanings without inheriting an analyst's paragraph-by-paragraph
-    // construction plan or being asked to reproduce its rhetorical sequence.
-    const writerPreservation=preservationBrief?{units:structuredClone(preservationBrief.units),
-      instruction:'These current approved meanings are unchanged, with unchanged premises and identities, and were not challenged. Preserve the understanding their explanation earns. Choose the composition from current writer_view; this is not old prose, extra evidence, a length target or a paragraph plan.'}:undefined;
-    // Presentation is fresh on each semantic pass; no old draft or private plan reaches it.
-    if(target==='formulation')narrative=undefined;
-    const view=writerView(form);
-    const presentationBase={writer_view:structuredClone(view),
-      ...(writerPreservation?{preservation_brief:structuredClone(writerPreservation)}:{}),
-      ...(editorialFeedback?{editorial_feedback:structuredClone(editorialFeedback)}:{})};
-    let rejectedPresentation:Row|undefined, presentation:PresentationEnvelope|undefined;
-    for(let attempt=0;attempt<2;attempt++){
-      const planInput={...presentationBase,...(rejectedPresentation?{rejected_presentation:rejectedPresentation,validator_feedback:errors}:{})};
-      const inputHash=digest(planInput);
-      const response=await o.call('presentation',structuredClone(planInput),pass>0||attempt>0);
-      if(!response.ok||response.finishReason!=='stop'||!response.output)return fail('incomplete_or_failed_presentation');
-      const value=preparePresentation(response.output);
-      errors=[...o.check('presentation',value),...presentationIssues(view,value)];
-      await o.onPresentationDiagnostics?.({pass,attempt,input_sha256:inputHash,formulation_sha256:envelope.content_sha256,
-        writer_view_sha256:digest(view),presentation_rules_sha256:o.presentationRulesSha256,
-        issues:structuredClone(errors),formulation_requests:structuredClone(rows(value.formulation_requests))});
-      if(errors.some(e=>e.code==='stage_privacy'))return fail('presentation_privacy',errors);
-      if(!errors.length){
-        presentation=sealPresentation(value,{formulation_sha256:envelope.content_sha256,writer_view_sha256:digest(view),input_sha256:inputHash,presentation_rules_sha256:o.presentationRulesSha256});
-        const bindingIssues=presentationEnvelopeIssues(presentation,{formulation_sha256:envelope.content_sha256,writer_view_sha256:digest(view),input_sha256:inputHash,presentation_rules_sha256:o.presentationRulesSha256});
-        if(bindingIssues.length)return fail('presentation_binding',bindingIssues);
-        await o.savePresentation(structuredClone(presentation));break;
+    async function inspect(crossing:Crossing,data:Row){
+      const current=envelope!;const privateForm=providerBoundaryFormulation(current);
+      const sourceHash=digest(o.source),originalFormHash=boundaryDigest(current),formHash=boundaryDigest(privateForm),candidateHash=digest(data);
+      const request=createBoundaryRequest({crossing,source_sha256:sourceHash,evidence_sha256:o.binding.evidence_sha256,
+        analysis_sha256:o.binding.analysis_sha256,formulation_sha256:formHash,rules_sha256:o.boundaryRulesSha256},o.source,privateForm,data);
+      const requestHash=boundaryDigest(request);
+      const response=await invoke('boundary',request,pass>0);
+      if(digest(o.source)!==sourceHash||boundaryDigest(envelope)!==originalFormHash||digest(data)!==candidateHash||boundaryDigest(request)!==requestHash)
+        return {state:'failed' as const,code:'boundary_input_mutation',issues:[issue('boundary_input_mutation','$','Inspection inputs changed during the check.')]};
+      if(!response.ok||response.finishReason!=='stop'||!response.output)
+        return {state:'failed' as const,code:'incomplete_or_failed_boundary',issues:[issue('boundary_response','$',response.message??'Boundary inspection was incomplete.')]};
+      const output=response.output as BoundaryOutput;const problems=[...o.check('boundary',response.output),...boundaryOutputIssues(request,output)];
+      if(problems.some(e=>e.code==='stage_privacy'))return {state:'failed' as const,code:'boundary_privacy',issues:problems};
+      await o.onBoundaryDiagnostics?.({pass,crossing,provider_attempt_id:response.attemptId??null,inspected_input_sha256:request.inspected_input_sha256,
+        candidate_sha256:candidateHash,verdict:output.verdict,output:structuredClone(output),issues:structuredClone(problems)});
+      if(problems.length)return {state:'failed' as const,code:'boundary_validation',issues:problems};
+      if(output.verdict==='indeterminate')return {state:'failed' as const,code:'boundary_indeterminate',issues:[issue('boundary_indeterminate','$','Inspection did not establish admission.')]};
+      if(output.verdict==='reject')return {state:'rejected' as const,owner:boundaryRepairOwner(request,output),output};
+      if(!response.attemptId)return {state:'failed' as const,code:'boundary_attempt_missing',issues:[issue('boundary_attempt_missing','$','Inspector attempt identity is required.')]};
+      const receipt=sealBoundaryAdmission(request,output,response.attemptId);
+      const invalid=boundaryReceiptIssues(receipt,request.context,data);
+      if(invalid.length)return {state:'failed' as const,code:'boundary_admission_invalid',issues:invalid};
+      await o.onBoundaryDiagnostics?.({pass,crossing,verdict:'admitted',receipt:structuredClone(receipt)});
+      return {state:'accepted' as const,receipt};
+    }
+    const regenerateFormulation=async(output:BoundaryOutput)=>{
+      if(counts.formulation>=2){errors=[issue('boundary_repair_limit','$','No formulation authoring slot remains.')];return 'boundary_repair_limit';}
+      return authorFormulation({issues:output.issues,instruction:'Separate the located private analysis from writer-facing meanings. Preserve every substantive fact, condition, function, emotional distinction, relationship, outcome and possibility in mixed fields. Move only private proof/model-construction commentary upstream; do not delete the field or weaken its meaning.'});
+    };
+    if(!envelope||(pass>0&&target==='formulation')){const failed=await authorFormulation();if(failed)return fail(failed,errors);}
+    let form:Row={},written:Row|undefined,presentation:PresentationEnvelope|undefined,admissions:BoundaryAdmissions|undefined,preservationBrief:Row|undefined;
+    let planCorrection:Row|undefined,narrativeCorrection:Row|undefined;
+    assembly:while(true){
+      form=envelope!.formulation;
+      const challenged=[...rows(plain(feedback).review?.issues),...rows(plain(feedback).narrator_requests)].flatMap(r=>ids(r.unit_ids));
+      preservationBrief=priorFormulation?developmentContinuity(priorFormulation,form,writerView(priorFormulation),writerView(form),challenged):undefined;
+      const writerPreservation=preservationBrief?{units:structuredClone(preservationBrief.units),instruction:'These current meanings and identities are unchanged and unchallenged. Preserve their substantive understanding. Choose composition from current writer_view; this supplies no old prose, extra evidence, length target or required arrangement.'}:undefined;
+      if(target==='formulation')narrative=undefined;
+      const view=writerView(form);
+      const presentationBase={writer_view:structuredClone(view),...(writerPreservation?{preservation_brief:writerPreservation}:{}),...(editorialFeedback?{editorial_feedback:editorialFeedback}:{})};
+      composition:while(true){
+        let plannerAdmission:BoundaryReceipt|undefined;
+        presentation=undefined;
+        while(counts.presentation<2){
+          const planInput={...presentationBase,...(planCorrection?{correction:planCorrection}:{})};
+          const inspected=await inspect('planner',planInput);
+          if(inspected.state==='failed')return fail(inspected.code,inspected.issues);
+          if(inspected.state==='rejected'){
+            if(inspected.owner!=='formulation')return fail('boundary_supplement_rejected',[issue('boundary_supplement_rejected','$','Private supplemental instructions cannot be forwarded or silently discarded.')]);
+            const failed=await regenerateFormulation(inspected.output);if(failed)return fail(failed,errors);
+            narrative=undefined;planCorrection=undefined;narrativeCorrection=undefined;continue assembly;
+          }
+          plannerAdmission=inspected.receipt;
+          const attempt=counts.presentation++;
+          const response=await invoke('presentation',plannerAdmission.candidate,pass>0||attempt>0);
+          if(!response.ok||response.finishReason!=='stop'||!response.output)return fail('incomplete_or_failed_presentation',[issue('presentation_response','$',response.message??'Presentation response was incomplete.')]);
+          const value=preparePresentation(response.output);errors=[...o.check('presentation',value),...presentationIssues(view,value)];
+          await o.onPresentationDiagnostics?.({pass,attempt,input_sha256:plannerAdmission.candidate_sha256,formulation_sha256:envelope!.content_sha256,
+            writer_view_sha256:digest(view),presentation_rules_sha256:o.presentationRulesSha256,planner_admission_sha256:plannerAdmission.content_sha256,
+            issues:structuredClone(errors),formulation_requests:structuredClone(rows(value.formulation_requests))});
+          if(errors.some(e=>e.code==='stage_privacy'))return fail('presentation_privacy',errors);
+          if(!errors.length){
+            presentation=sealPresentation(value,{formulation_sha256:envelope!.content_sha256,writer_view_sha256:digest(view),input_sha256:plannerAdmission.candidate_sha256,
+              presentation_rules_sha256:o.presentationRulesSha256,planner_admission_sha256:plannerAdmission.content_sha256});
+            const bad=presentationEnvelopeIssues(presentation,{formulation_sha256:envelope!.content_sha256,writer_view_sha256:digest(view),input_sha256:plannerAdmission.candidate_sha256,
+              presentation_rules_sha256:o.presentationRulesSha256,planner_admission_sha256:plannerAdmission.content_sha256});
+            if(bad.length)return fail('presentation_binding',bad);
+            await o.savePresentation(structuredClone(presentation));break;
+          }
+          planCorrection=correction(safeLocations(errors));
+        }
+        if(!presentation||!plannerAdmission)return fail('presentation_validation',errors);
+        if(rows(presentation.presentation.formulation_requests).length){
+          if(pass===1)return fail('formulation_expansion_limit');
+          target='formulation';narrative=undefined;
+          feedback={narrator_requests:rows(presentation.presentation.formulation_requests).map(r=>({aspect:r.aspect,unit_ids:ids(r.unit_ids),detail:r.detail})),
+            previous_formulation:authoredForRevision(envelope!.authored_formulation),instruction:'Examine requested meaning against source. Develop what is earned; narrow what is not. Do not invent to satisfy presentation.'};
+          continue semantic;
+        }
+        let regeneratePlan=false;written=undefined;
+        while(counts.narrative<2){
+          const writerInput={writer_view:structuredClone(view),presentation_brief:structuredClone(presentation.presentation),
+            ...(writerPreservation?{preservation_brief:writerPreservation}:{}),...(editorialFeedback?{editorial_feedback:editorialFeedback}:{}),
+            ...(narrative&&!narrativeCorrection?{previous_narrative:structuredClone(narrative)}:{}),...(narrativeCorrection?{correction:narrativeCorrection}:{})};
+          const inspected=await inspect('writer',writerInput);
+          if(inspected.state==='failed')return fail(inspected.code,inspected.issues);
+          if(inspected.state==='rejected'){
+            if(inspected.owner==='formulation'){
+              const failed=await regenerateFormulation(inspected.output);if(failed)return fail(failed,errors);
+              narrative=undefined;planCorrection=undefined;narrativeCorrection=undefined;continue assembly;
+            }
+            if(inspected.owner==='presentation'&&counts.presentation<2){planCorrection=correction(boundaryRepairLocations(inspected.output));regeneratePlan=true;break;}
+            return fail(inspected.owner==='presentation'?'boundary_repair_limit':'boundary_supplement_rejected',[issue('boundary_rejected','$','No safe bounded owning-stage regeneration is available; input was not forwarded.')]);
+          }
+          const attempt=counts.narrative++;
+          const response=await invoke('narrative',inspected.receipt.candidate,pass>0||attempt>0);
+          if(!response.ok||response.finishReason!=='stop'||!response.output)return fail('incomplete_or_failed_narrative',[issue('narrative_response','$',response.message??'Narrative response was incomplete.')]);
+          const value=normalizeReferenceLists(response.output);errors=[...o.check('narrative',value),...narrativeIssues(form,value)];
+          if(errors.some(e=>e.code==='stage_privacy'))return fail('narrative_privacy',errors);
+          if(!errors.length){narrative=value;written=value;admissions={planner:plannerAdmission,writer:inspected.receipt};break;}
+          narrativeCorrection=correction(safeLocations(errors));
+        }
+        if(regeneratePlan)continue composition;
+        if(!written||!admissions)return fail('narrative_validation',errors);
+        break composition;
       }
-      rejectedPresentation=value;
+      break assembly;
     }
-    if(!presentation)return fail('presentation_validation',errors);
-    if(rows(presentation.presentation.formulation_requests).length){
-      if(pass===1)return fail('formulation_expansion_limit');
-      target='formulation';narrative=undefined;
-      feedback={narrator_requests:rows(presentation.presentation.formulation_requests).map(r=>({aspect:r.aspect,unit_ids:ids(r.unit_ids),detail:r.detail})),
-        previous_formulation:authoredForRevision(envelope.authored_formulation),
-        instruction:'Examine the requested missing meaning against source. Develop what is earned; narrow or omit what is not. Do not invent to satisfy a presentation.'};
-      continue;
-    }
-    errors=[];
-    for(let attempt=0;attempt<2;attempt++){
-      const response=await o.call('narrative',{writer_view:structuredClone(view),presentation_brief:structuredClone(presentation.presentation),
-        ...(writerPreservation?{preservation_brief:structuredClone(writerPreservation)}:{}),
-        ...(editorialFeedback?{editorial_feedback:structuredClone(editorialFeedback)}:{}),
-        ...(narrative?{previous_narrative:structuredClone(narrative)}:{}),...(errors.length?{validator_feedback:errors}: {})},pass>0||attempt>0);
-      if(!response.ok||response.finishReason!=='stop'||!response.output)return fail('incomplete_or_failed_narrative');
-      narrative=normalizeReferenceLists(response.output);errors=[...o.check('narrative',narrative),...narrativeIssues(form,narrative)];
-      if(errors.some(e=>e.code==='stage_privacy'))return fail('narrative_privacy',errors);
-      if(!errors.length){written=narrative;break;}
-    }
-    if(!written)return fail('narrative_validation',errors);
+    if(!envelope||!written||!presentation||!admissions)return fail('composition_admission_missing');
     if(rows(written.formulation_requests).length){
       if(pass===1)return fail('formulation_expansion_limit');
       target='formulation';
       feedback={narrator_requests:rows(written.formulation_requests).map(r=>({aspect:r.aspect,unit_ids:ids(r.unit_ids),detail:r.detail})),
-        previous_formulation:authoredForRevision(envelope.authored_formulation),
-        instruction:'Examine the requested missing meaning against source. Develop what is earned; narrow or omit what is not. Do not invent to satisfy a facet.'};
+        previous_formulation:authoredForRevision(envelope.authored_formulation),instruction:'Examine requested meaning against source. Develop what is earned; narrow what is not. Do not invent to satisfy composition.'};
       continue;
     }
-    const compiled=compileNarrative(form,written,envelope.content_sha256,presentation.content_sha256);
-    const built=await o.validateDraft(compiled,envelope,presentation);
+    const compiled=compileNarrative(form,written,envelope.content_sha256,presentation.content_sha256,admissions.writer.content_sha256);
+    const built=await o.validateDraft(compiled,envelope,presentation,structuredClone(admissions));
     if(!built.ok)return fail('compiled_draft_validation',built.issues);
     // A review-format correction does not consume or increase the semantic
     // revision allowance. The exact draft/formulation/source remain unchanged.
@@ -391,7 +487,7 @@ export async function runFormulationPipeline<A>(o:PipelineOptions<A>):Promise<Pi
       return problems;
     };
     let originalReviewForRepair:Row|undefined;
-    let reviewed=await o.review(built.artifact,envelope,pass>0,undefined,preservationBrief?structuredClone(preservationBrief):undefined);
+    let reviewed=await inspectReview(built.artifact,envelope,pass>0,undefined,preservationBrief?structuredClone(preservationBrief):undefined);
     if(digest(built.artifact)!==artifactHash||digest(envelope)!==formHash||digest(o.source)!==sourceHash||digest(presentation)!==presentationHash)return fail('review_input_mutation');
     let reviewProblems=checkReview(reviewed);
     if(reviewProblems.length){
@@ -401,7 +497,7 @@ export async function runFormulationPipeline<A>(o:PipelineOptions<A>):Promise<Pi
       const correction:ReviewCorrection={previous_review:previous,validation_issues:reviewProblems,
         reviewed_draft_sha256:digest(compiled),reviewed_formulation_sha256:envelope.content_sha256,
         reviewed_evidence_sha256:o.binding.evidence_sha256};
-      reviewed=await o.review(built.artifact,envelope,pass>0,structuredClone(correction),preservationBrief?structuredClone(preservationBrief):undefined);
+      reviewed=await inspectReview(built.artifact,envelope,pass>0,structuredClone(correction),preservationBrief?structuredClone(preservationBrief):undefined);
       if(digest(built.artifact)!==artifactHash||digest(envelope)!==formHash||digest(o.source)!==sourceHash||digest(presentation)!==presentationHash)return fail('review_input_mutation');
       reviewProblems=checkReview(reviewed);
       if(reviewed.review)reviewProblems.push(...reviewCorrectionIssues(previous,reviewed.review,rows(o.source.observations).map(o=>o.id)));
@@ -411,7 +507,7 @@ export async function runFormulationPipeline<A>(o:PipelineOptions<A>):Promise<Pi
     const r=reviewed.review;
     if(reviewed.verdict==='accept'){
       if(r.revision_target!=='none')return fail('review_route_mismatch');
-      return {ok:true,artifact:built.artifact,formulation:envelope,presentation,narrative:written};
+      return {ok:true,artifact:built.artifact,formulation:envelope,presentation,narrative:written,admissions};
     }
     if(reviewed.verdict==='invalid_input')return fail('review_invalid_input');
     if(pass===1)return fail('review_not_accepted');

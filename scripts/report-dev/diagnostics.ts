@@ -18,6 +18,16 @@ export function buildProviderDiagnostics(attempts: readonly QualificationAttempt
    stage: attempt.attemptId.split(":").slice(2, 4).join(":"),
    model: attempt.request.requestedModel,
    schemaName: attempt.request.schemaName,
+   ...(attempt.sourceAnnotationReceipt ? { sourceAnnotation: attempt.sourceAnnotationReceipt } : {}),
+   ...(attempt.sourceStageDiagnostics ? { sourceValidation: attempt.sourceStageDiagnostics.map(d => ({
+    stage: d.stage, issues: d.issues.map(i => ({ code: i.code, path: i.path })),
+   })) } : {}),
+   ...(attempt.boundaryAdmissions?{compositionAdmission:attempt.boundaryAdmissions.map(d=>({
+    crossing:d.crossing,verdict:d.verdict,inputSha256:d.inspected_input_sha256,candidateSha256:d.candidate_sha256,
+    issues:Array.isArray(d.issues)?d.issues.map((i:any)=>({code:i.code,path:i.path})):[],
+    privateLocations:Array.isArray((d.output as any)?.issues)?(d.output as any).issues.map((i:any)=>({path:i.path,repairOwner:i.repair_owner})):[],
+    ...((d.receipt as any)?.content_sha256?{receiptSha256:(d.receipt as any).content_sha256}:{})
+   }))}:{}),
    ...(attempt.presentationReceipt?{presentation:attempt.presentationReceipt}:{}),
    ...(attempt.presentationDiagnostics?{presentationValidation:attempt.presentationDiagnostics.map(d=>({
     pass:d.pass,attempt:d.attempt,formulationSha256:d.formulation_sha256,writerViewSha256:d.writer_view_sha256,

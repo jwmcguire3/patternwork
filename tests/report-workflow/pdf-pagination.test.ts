@@ -83,6 +83,18 @@ test("a long quote preserves its italic body style through automatic page breaks
  for(const run of pages.flat().filter(isBody)){assert.equal(run.font,"Helvetica-Oblique");assert.equal(run.size,10.5);assertColor(run.color,"526273");}
 });
 
+test("a paragraph ending at PDFKit's fractional bottom cursor remains inside the checked content boundary",async()=>{
+ const fragileParagraph=Array(481).fill("ordinary").join(" ");
+ const rendered=await renderMarkdownPdf(fragileParagraph,"Fractional bottom cursor");
+ const pages=inspectPdf(rendered.bytes);
+ const body=pages.flat().filter(run=>run.text.includes("ordinary"));
+ assert.ok(pages.length>=2,"fixture must continue across a real PDF page break");
+ assert.equal(body.map(run=>run.text).join(" ").split(/\s+/u).filter(word=>word==="ordinary").length,481,"all paragraph words must remain in the PDF");
+ assert.equal(pages.length,rendered.layout.pageCount);
+ assert.ok(rendered.layout.minimumRemainingPoints>=0,"the tracked body cursor must stay within the configured boundary");
+ for(const run of body){assert.equal(run.font,"Helvetica");assert.equal(run.size,10.5);assertColor(run.color,"263442");assert.ok(run.baselineFromTop>=58&&run.baselineFromTop<=738);}
+});
+
 test("a boundary heading stays with the opening lines of its following paragraph",async()=>{
  const filler=Array.from({length:38},(_,index)=>`Prefill line ${index+1}.`).join("\n");
  const rendered=await renderMarkdownPdf(`${filler}\n## A heading at the boundary\n\n${longParagraph}`,"Heading continuity");

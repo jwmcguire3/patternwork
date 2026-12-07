@@ -1,9 +1,15 @@
 import { presentationAuthoringSchema, type PresentationEnvelope } from './pwrp71-presentation.ts';
+import { initialReportStage } from './pwrp71-authoring.ts';
+import { buildIfsAnswerRecord } from './pwrp71-source-record.ts';
+import { IFS_MANUSCRIPT_SCHEMA, ifsAnnotationAuthoringSchema } from './pwrp71-source-annotation.ts';
+import { ifsReviewAuthoringSchema } from './pwrp71-source-review.ts';
+import { runSourceAuthoredIfs } from './pwrp71-source-pipeline.ts';
 import { referenceCoverageInventory } from './pwrp71-bookkeeping.ts';
 import { formulationAuthoringSchema } from './pwrp71-formulation-compiler.ts';
 import { reviewCorrectionIssues, type ReviewCorrection } from './pwrp71-repair-contract.ts';
 import { editorialSignals, selectedNarrativeUnits } from './pwrp71-portrait-quality.ts';
-import { runFormulationPipeline, analystSource, providerFormulation, writerView, attachFormulation, type FormulationEnvelope } from "./pwrp71-formulation-core.ts";
+import { runFormulationPipeline, analystSource, providerFormulation, writerView, attachFormulation, PIPELINE_CALL_LIMIT, type FormulationEnvelope } from "./pwrp71-formulation-core.ts";
+import {boundaryRulesDigest,boundarySchema} from './pwrp71-boundary.ts';
 import { draftAnchorCatalog } from "./pwrp71-review-anchors.ts";
 import { analysisDigest, presentationRulesDigest, createStageChecker, stageSystem, layerKey } from "./pwrp71-formulation-integration.ts";
 import { createHash } from "node:crypto";
@@ -121,6 +127,8 @@ export interface GenerateCanonicalReportOptions {
   /** Saved after structural validation, before narrative writing; not semantic approval. */
   readonly onPwrp71Formulation?: (formulation: FormulationEnvelope) => Promise<void> | void;
   readonly onPwrp71Presentation?: (presentation: PresentationEnvelope) => Promise<void> | void;
+  /** Exact post-manuscript source annotation, before independent review. */
+  readonly onPwrp71SourceAnnotation?: (artifact: Pwrp71ReportArtifact) => Promise<void> | void;
   readonly continuation?: Pwrp71ContinuationSeed;
   /** Explicitly budgeted one-time structural correction after the semantic replacement. */
   readonly continuationStructuralRepair?: boolean;
@@ -135,9 +143,12 @@ export interface GenerateCanonicalReportOptions {
 }
 
 export type Pwrp71GenerationEvent =
+  | { readonly type: "source_stage_validation"; readonly stage: string; readonly attemptId: string; readonly reportType: ReportType; readonly issues: readonly ValidationIssue[] }
+  | { readonly type: "source_annotation_saved"; readonly attemptId: string; readonly reportType: ReportType; readonly annotationSha256: string }
   | { readonly type: "presentation_validation"; readonly attemptId: string; readonly reportType: ReportType; readonly diagnostics: JsonObject }
   | { readonly type: "presentation_saved"; readonly attemptId: string; readonly reportType: ReportType; readonly presentationSha256: string; readonly formulationSha256: string; readonly writerViewSha256: string; readonly inputSha256: string; readonly presentationRulesSha256: string }
   | { readonly type: "formulation_diagnostics"; readonly attemptId: string; readonly reportType: ReportType; readonly diagnostics: JsonObject }
+  | { readonly type: "boundary_admission"; readonly attemptId: string; readonly reportType: ReportType; readonly diagnostics: JsonObject }
   | { readonly type: "formulation_saved"; readonly attemptId: string; readonly reportType: ReportType; readonly formulationSha256: string; readonly analysisSha256: string }
   | { readonly type: "draft_validation"; readonly attemptId: string; readonly reportType: ReportType; readonly ok: boolean; readonly issues: readonly ValidationIssue[]; readonly draftSha256?: string }
   | { readonly type: "review_receipt"; readonly attemptId: string; readonly reportType: ReportType; readonly receipt: JsonObject; readonly verdict: "accept" | "revise" | "invalid_input" }
@@ -217,6 +228,7 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
     phase: "initial" | "repair" | "escalation" | "review" | "review_after_repair" | "review_retry",
     override?: { readonly system?: string; readonly prompt?: string; readonly schema?: JsonObject; readonly schemaName?: string; readonly assessmentData?: JsonObject },
   ): Promise<OpenRouterGenerationResult> => {
+    if(pwrp71&&callOrdinal>=PIPELINE_CALL_LIMIT)throw new Error('PWRP pipeline shared provider-call limit reached before dispatch.');
     const tier = QUALIFICATION_MODEL_ORDER[tierIndex];
     // PWRP 7.1 is gated by the durable journal using the final wire payload,
     // explicit per-call limit, and aggregate reservation. The character-based
@@ -320,7 +332,7 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
       ...(preservationBrief?{preservation_brief:preservationBrief}:{}),
       editorial_signals: editorialSignals(artifact.draft).map(signal => ({ ...signal })),
       source: analystSource(providerInput),
-      ...(activePresentation ? { presentation_context: { authority: "Editorial composition and derivation from complete current approved personal premises; no independent personal evidence or omission authority. An implication need not be prewritten if it adds no personal premise. Judge actual prose against source and those premises. Following a plan is not evidence of quality and departing is not itself a defect.", envelope: activePresentation } as unknown as JsonObject } : {}),
+      ...(activePresentation ? { presentation_context: { authority: "Editorial organization of current reader meanings: reported experience, earned interpretations and possibilities at actual scope; no independent personal evidence or authority to omit substantive meaning. Private proof defenses are not reader meanings and should be absent from plan and article even if bundled in input. Preserve lived uncertainty, limits and actual outcomes. A grounded implication need not be prewritten. Judge actual prose, not plan adherence; no intimate narrator or revelatory ending is required.", envelope: activePresentation } as unknown as JsonObject } : {}),
       ...(activeFormulation ? { formulation: providerFormulation(activeFormulation.formulation), reference_derivation: activeFormulation.compilation as unknown as JsonObject, writer_view: writerView(activeFormulation.formulation), reviewed_formulation_sha256: activeFormulation.content_sha256 } : {}),
       ...(correction ? { review_correction: correction as unknown as JsonObject } : {}),
       ...(originalCriticismHistory.length ? { original_criticism_history: structuredClone(originalCriticismHistory) } : {}),
@@ -383,6 +395,49 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
 
   try {
     if (pwrp71) {
+      if (options.reportType === 'IFS') {
+        if (options.formulationSeed || options.continuation || options.reviewRetry || options.citationClosure) {
+          return failure('IFS', 'ifs_fresh_source_required', 'Source-authored IFS starts from the current answer record; prewritten formulations and historical recovery seeds are not inputs.', [], usages);
+        }
+        const sourceRecord = buildIfsAnswerRecord(pwrp71.packet, providerInput.authored_question_context as JsonObject);
+        const staged = await runSourceAuthoredIfs({
+          packet: pwrp71.packet, source: pwrp71.source, sourceRecord,
+          privacyIdentityContext: options.privacyIdentityContext,
+          canonicalSource: analystSource(providerInput) as JsonObject,
+          call: async (stage, data, mode) => {
+            const phase = stage === 'source_review'
+              ? mode === 'format_correction' ? 'review_retry' : mode === 'review_after_repair' ? 'review_after_repair' : 'review'
+              : mode === 'initial' ? 'initial' : 'repair';
+            const schema = stage === 'manuscript' ? IFS_MANUSCRIPT_SCHEMA
+              : stage === 'annotation' ? ifsAnnotationAuthoringSchema(pwrp71.source.schemas.reportFormulation as JsonObject, pwrp71.packet, data.anchors as any)
+              : ifsReviewAuthoringSchema();
+            const system = stage === 'manuscript' ? pwrp71.source.prompts.ifsAuthor
+              : stage === 'annotation' ? pwrp71.source.prompts.ifsAnnotation : pwrp71.source.prompts.ifsSourceReviewer;
+            const response = await call(config.pinnedTier, phase, {
+              system, schema, schemaName: `patternwork_ifs_pwrp71_${stage}_1`,
+              prompt: buildGenerationPrompt('IFS', data, 'v7.1'), assessmentData: data,
+            });
+            return response.ok
+              ? {ok: true, output: response.output, finishReason: response.finishReason, attemptId: lastAttemptId}
+              : {ok: false, kind: response.kind, message: response.message, finishReason: response.finishReason, attemptId: lastAttemptId};
+          },
+          onAnnotation: async (artifact, attemptId) => {
+            await options.onPwrp71SourceAnnotation?.(artifact);
+            await options.onPwrp71Event?.({type: 'source_annotation_saved', attemptId, reportType: 'IFS', annotationSha256: String(artifact.draft.source_annotation_sha256)});
+          },
+          onReview: async (receipt, attemptId) => {
+            await options.onPwrp71Event?.({type: 'review_receipt', attemptId, reportType: 'IFS', receipt: receipt as unknown as JsonObject, verdict: receipt.verdict});
+          },
+          onRepair: async (triggerAttemptId, _target, issueCount) => {
+            await options.onPwrp71Event?.({type: 'repair_decision', triggerAttemptId, reportType: 'IFS', reason: 'review_revise', issueCount});
+          },
+          onDiagnostics: async (stage, attemptId, issues) => {
+            await options.onPwrp71Event?.({type: 'source_stage_validation', stage, attemptId, reportType: 'IFS', issues});
+          },
+        });
+        if (!staged.ok) return failure('IFS', staged.code, staged.message, staged.issues, usages);
+        return {ok: true, value: {reportType: 'IFS', artifact: staged.artifact, usage: totalUsage(usages)}};
+      }
       if (options.continuation || options.reviewRetry || options.citationClosure) {
         return failure(options.reportType, "legacy_recovery_requires_migration", "Legacy combined-writer recovery is not valid under formulation-first. Start a fresh generation or reuse a bound formulation.", [], usages);
       }
@@ -399,8 +454,9 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
         ...(options.formulationSeed ? { seed: options.formulationSeed } : {}),
         check: checker,
         presentationRulesSha256: presentationRulesDigest(pwrp71.source,options.reportType),
+        boundaryRulesSha256: boundaryRulesDigest(),
         call: async (stage, data, repair) => {
-          const rawSchema = stage === "formulation" ? pwrp71.source.schemas.reportFormulation : stage === "presentation" ? pwrp71.source.schemas.reportPresentation : pwrp71.source.schemas.reportNarrative;
+          const rawSchema = stage === "boundary" ? boundarySchema() : stage === "formulation" ? pwrp71.source.schemas.reportFormulation : stage === "presentation" ? pwrp71.source.schemas.reportPresentation : pwrp71.source.schemas.reportNarrative;
           const response = await call(config.pinnedTier, repair ? "repair" : "initial", {
             system: stageSystem(pwrp71.source, options.reportType, stage, repair, {
               narrativeEdit: Boolean(data.previous_narrative && data.editorial_feedback),
@@ -409,15 +465,18 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
             }),
             prompt: buildGenerationPrompt(options.reportType, data as JsonObject, "v7.1"),
             schema: stage === "formulation" ? formulationAuthoringSchema(constrainPwrp71ReferenceSchema(rawSchema as JsonObject, pwrp71.packet)) as JsonObject : stage === "presentation" ? presentationAuthoringSchema(rawSchema as JsonObject) as JsonObject : rawSchema as JsonObject,
-            schemaName: `patternwork_${options.reportType.toLowerCase()}_pwrp71_${stage}_${stage === "formulation" ? 7 : stage === "presentation" ? 2 : 4}`,
+            schemaName: `patternwork_${options.reportType.toLowerCase()}_pwrp71_${stage}_${stage === "boundary" ? 1 : stage === "formulation" ? 7 : stage === "presentation" ? 2 : 4}`,
             assessmentData: data as JsonObject,
           });
           if(stage==='narrative'&&response.ok)activeNarrative=structuredClone(response.output);
-          return response.ok ? { ok: true, output: response.output, finishReason: response.finishReason }
+          return response.ok ? { ok: true, output: response.output, finishReason: response.finishReason, attemptId:lastAttemptId }
             : { ok: false, message: response.message, finishReason: response.finishReason };
         },
         onFormulationDiagnostics: async diagnostics => {
           await options.onPwrp71Event?.({ type: "formulation_diagnostics", attemptId: lastAttemptId, reportType: options.reportType, diagnostics: diagnostics as JsonObject });
+        },
+        onBoundaryDiagnostics: async diagnostics => {
+          await options.onPwrp71Event?.({type:'boundary_admission',attemptId:lastAttemptId,reportType:options.reportType,diagnostics:diagnostics as JsonObject});
         },
         saveFormulation: async envelope => {
           activeFormulation = envelope;
@@ -436,14 +495,14 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
             writerViewSha256:presentation.binding.writer_view_sha256,inputSha256:presentation.binding.input_sha256,
             presentationRulesSha256:presentation.binding.presentation_rules_sha256});
         },
-        validateDraft: async (draft, envelope, presentation) => {
+        validateDraft: async (draft, envelope, presentation, admissions) => {
           activeFormulation = envelope;
           const result = validatePwrp71ReportDraft({ value: draft, reportType: options.reportType,
             snapshotId: pwrp71.request.binding.snapshot_id, packet: pwrp71.packet, source: pwrp71.source });
           await options.onPwrp71Event?.({ type: "draft_validation", attemptId: lastAttemptId, reportType: options.reportType,
             ok: result.ok, issues: result.ok ? [] : result.issues, ...(result.ok ? { draftSha256: hashCanonical(draft) } : {}) });
           if (!result.ok) return { ok: false, issues: [...result.issues] };
-          const artifact = attachFormulation(result.value, envelope, presentation);
+          const artifact = attachFormulation(result.value, envelope, presentation, admissions);
           return { ok: true, artifact };
         },
         review: async (artifact, envelope, revised, correction, preservationBrief) => {
@@ -545,7 +604,8 @@ function validatePwrp71GenerationBinding(reportType: ReportType, input: Generate
   const issues: ValidationIssue[] = [];
   const packetValue = packet as Record<string, unknown>;
   const userData = request.user_data as Record<string, unknown>;
-  const expectedPrompt = stageSystem(source, reportType, "formulation");
+  const entry = initialReportStage(source, reportType);
+  const expectedPrompt = entry.system;
   const { content_sha256: contentDigest, ...contents } = packetValue;
   const canonicalPacketDigest = createHash("sha256").update(canonical(contents), "utf8").digest("hex");
   if (source.manifestSha256 !== PWRP71_RELEASE_MANIFEST_SHA256
@@ -567,7 +627,7 @@ function validatePwrp71GenerationBinding(reportType: ReportType, input: Generate
     issues.push({ code: "pwrp71_user_data_binding", path: "$.pwrp71.request.user_data", message: "Provider user data does not match the packet and report binding." });
   }
   if (request.system !== expectedPrompt || request.binding.prompt_sha256 !== hashText(expectedPrompt)
-    || canonical(request.response_schema) !== canonical(formulationAuthoringSchema(source.schemas.reportFormulation as JsonObject))) {
+    || canonical(request.response_schema) !== canonical(entry.schema)) {
     issues.push({ code: "pwrp71_request_source", path: "$.pwrp71.request", message: "Prepared provider prompt or response schema does not match the pinned PWRP 7.1 source." });
   }
   return issues;

@@ -402,6 +402,14 @@
         "minLength": 1
       }
     },
+    "manuscript": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_annotation_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
     "formulation_sha256": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
@@ -409,6 +417,11 @@
     "presentation_sha256": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
+    },
+    "writer_admission_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "Runtime digest of the exact admitted writer input; supplied by compilation, never the prose author."
     }
   },
   "required": [
@@ -424,12 +437,33 @@
     "claims",
     "name_registry",
     "relationships",
-    "reflection_questions",
-    "formulation_sha256",
-    "presentation_sha256"
+    "reflection_questions"
   ],
+  "if": {
+    "properties": { "report_type": { "const": "IFS" } },
+    "required": ["report_type"]
+  },
+  "then": {
+    "required": ["manuscript", "source_annotation_sha256"],
+    "not": {
+      "anyOf": [
+        { "required": ["formulation_sha256"] },
+        { "required": ["presentation_sha256"] },
+        { "required": ["writer_admission_sha256"] }
+      ]
+    }
+  },
+  "else": {
+    "required": ["formulation_sha256", "presentation_sha256", "writer_admission_sha256"],
+    "not": {
+      "anyOf": [
+        { "required": ["manuscript"] },
+        { "required": ["source_annotation_sha256"] }
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Patternwork compiled report with formulation binding",
+  "title": "Patternwork compiled report with source or formulation binding",
   "$defs": {
     "construct": {
       "enum": [

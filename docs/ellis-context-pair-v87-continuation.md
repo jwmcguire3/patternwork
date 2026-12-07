@@ -1,0 +1,15 @@
+# Ellis V87: complete the retained clean pair
+
+Prospective checker correction, 16 November 2026. This continues the bounded recovery in `docs/ellis-context-pair-v87-guarded.md`; the original comparison and all failed receipts remain unchanged.
+
+The guarded current arm completed one fresh inference with no recovery, tools or transport-guard event. The checker stopped because it had made `access_programs` mandatory after observing it in the harmless preflight. The actual current request omits that field. Independent request-only review verified this was the only missing field and confirmed the exact source, system, schema and skills block. No original or guarded-current manuscript was read to choose this correction.
+
+Correct that single assumption. `access_programs` is allowed to be absent. If present, retain its exact value. Do not insert a default, discard it, or treat absence as equivalent to `{"cyber":"standard"}`. The two actual author requests must have identical presence and values for this field. Every other required field, unknown-field rejection, content comparison and narrow telemetry exclusion remains unchanged. This corrects the checker; it does not change either writer request or weaken actual request equality.
+
+Retain the completed guarded current turn, thread `01a1e367-a6ff-7012-a4de-0a9395057516`, raw output SHA-256 `55ea09adbdb3a3002b64fa92cd728754c6623b5662d9f2c06f8e2b9cb81307b6`. Revalidate its native trace, source, output binding, privacy, schema and manuscript structure before any further model call. Preserve the old outcome and run receipt. Store supplemental validation, exact manuscript extraction and projection separately under the guarded run's `continuation` directory. No current resample is allowed.
+
+Then launch only the originally planned reduced arm, once, using the exact existing inputs, workspace, native binary, provider, login, model/effort, timeout, guard and reduced launch arguments from the guarded preparation. Create the previously absent `calls/02` and `guarded-reduced` trace directory. Existing destinations prevent restart. The total remains at most two writer processes in the guarded recovery, plus the retained original failed process. No new preflight, repair, replacement or third recovery writer is permitted.
+
+Freeze the correction, tests, this addendum, all original preparation bindings and retained-current evidence. Obtain independent preflight acceptance and actual terminal review. A changed current artifact, failed current revalidation, reduced transport/runtime failure or actual request mismatch stops continuation. Specifically, different `access_programs` presence or value between current and reduced invalidates the pair; it is not a reason to run either arm again.
+
+Only a valid pair advances to the previously specified complete, anonymous craft comparison and separate source review. No quality feedback enters generation. One sample per arm remains a limited screen of skills-catalog removal, with the other global/runtime context shared. Production behavior remains unchanged.

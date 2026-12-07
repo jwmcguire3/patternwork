@@ -1,5 +1,3 @@
-import {presentationArtifactRules} from '../pwrp71-formulation-integration.ts';
-import type {PresentationEnvelope} from '../pwrp71-presentation.ts';
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename } from "node:fs/promises";
 import path from "node:path";
@@ -7,8 +5,8 @@ import type { JsonObject, ReportType } from "../../../question-engine/types.ts";
 import { loadPwqe51SourcePackage, PWQE51_RELEASE_IDENTITY } from "../../../question-engine/pwqe51-source.ts";
 import { sha256Canonical, sha256Text } from "../../../report-contracts/delivery-validator.ts";
 import { QUALIFICATION_MODEL_ORDER } from "../../openrouter/policy.ts";
-import { validatePwrp71ReportDraft, type Pwrp71ReportArtifact } from "../pwrp71-validation.ts";
-import { analystSource, artifactFormulationIssues, attachFormulation, type FormulationEnvelope } from "../pwrp71-formulation-core.ts";
+import { type Pwrp71ReportArtifact } from "../pwrp71-validation.ts";
+import { validateCurrentPwrp71Artifact } from "../pwrp71-artifact.ts";
 import { validatePwrp71Review } from "../pwrp71-review.ts";
 import { assertPwrp71ReportActivationReady, PWRP71_SEMANTIC_CASE_SET_SHA256, type ReviewedPwrp71QualificationManifest } from "../pwrp71-readiness.ts";
 import { loadPwrp71SourcePackage, type Pwrp71SourcePackage } from "../pwrp71-source.ts";
@@ -369,21 +367,19 @@ async function inspectOutputs(input: {
         issues.push(`${key} no longer binds to its exact current source packet.`);
         continue;
       }
-      const regenerated = validatePwrp71ReportDraft({
-        value: artifact.draft,
+      const acceptedLayers=Object.fromEntries(['IFS','PV','ATT'].flatMap(type=>{
+        const layer=artifacts.get(`${result.profileId}:${type}`);return layer?[[type,layer.draft]]:[];
+      })) as Record<string,JsonObject>;
+      const regenerated = validateCurrentPwrp71Artifact({
+        value: artifact,
         reportType: result.reportType,
         snapshotId: String(packet.packet.snapshot_id),
         packet: packet.packet,
         source: input.source,
+        acceptedLayers,
       });
-      const acceptedLayers=Object.fromEntries(['IFS','PV','ATT'].flatMap(type=>{
-        const layer=artifacts.get(`${result.profileId}:${type}`);return layer?[[type,layer.draft]]:[];
-      })) as Record<string,JsonObject>;
-      const formulationIssues = artifactFormulationIssues(artifact,analystSource({...packet.packet,accepted_layers:acceptedLayers}),presentationArtifactRules(input.source,packet.packet,result.reportType));
-      const regeneratedArtifact = regenerated.ok && formulationIssues.length === 0
-        ? attachFormulation(regenerated.value, artifact.formulation as unknown as FormulationEnvelope,artifact.presentation as unknown as PresentationEnvelope)
-        : undefined;
-      if (!regenerated.ok || formulationIssues.length > 0 || !regeneratedArtifact
+      const regeneratedArtifact = regenerated.ok ? regenerated.value : undefined;
+      if (!regenerated.ok || !regeneratedArtifact
         || sha256Canonical(regeneratedArtifact) !== sha256Canonical(artifact)) {
         issues.push(`${key} no longer passes the full local PWRP 7.1 report validator.`);
         continue;

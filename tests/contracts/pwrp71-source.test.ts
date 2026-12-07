@@ -24,9 +24,12 @@ test("PWRP 7.1 binds active prompts, schemas and the PWQE 5.1 evidence source", 
   assert.equal(loaded.policy.runtime_implementation, "shared_runtime_adapter");
   assert.equal(loaded.policy.findings_cardinality.minimum, null);
   assert.equal(loaded.policy.findings_cardinality.maximum, null);
-  assert.equal(Object.keys(loaded.prompts).length, 11);
+  assert.equal(loaded.prompts.ifsAuthor, await readFile(path.join(process.cwd(), "reporting/prompts/12_IFS_AUTHOR_PROMPT.md"), "utf8"));
+  assert.equal(loaded.prompts.ifsAnnotation, await readFile(path.join(process.cwd(), "reporting/prompts/13_IFS_ANNOTATION_PROMPT.md"), "utf8"));
+  assert.equal(loaded.prompts.ifsSourceReviewer, await readFile(path.join(process.cwd(), "reporting/prompts/14_IFS_SOURCE_REVIEW_PROMPT.md"), "utf8"));
   assert.ok(loaded.schemas.reportFormulation);
   assert.ok(loaded.schemas.reportNarrative);
+  assert.ok(loaded.schemas.reportPresentation);
   assert.equal(loaded.schemas.reportDraft !== false, true);
   assert.equal(loaded.schemas.reportReview !== false, true);
 

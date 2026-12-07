@@ -372,11 +372,11 @@
           "statement": {
             "type": "string",
             "minLength": 1,
-            "description": "Complete, nonredundant personal commitments and earned analytical relationships, retaining consequential concrete experience, felt stakes, wants, functions and interpretation. Keep facts together when their relation is the meaning. Do not precompose explanatory paragraphs with paraphrases and equivalent concluding glosses. Composition may derive implications needing no additional personal premise. This is not a brevity quota; statement and applicability together supply full meaning without private claim expansion."
+            "description": "Complete reader meanings in ordinary source language: reported actions, feelings, stated aims, expectations and effects; earned model interpretations; prospective alternatives. Use private Experience:, Interpretation: or Possibility: paragraphs as applicable, without requiring all categories. Preserve actual scope, emotional substance and earned connections. Interpretation states the supported protective function or relationship directly. Entity roles and private claims hold classification rationale. Keep private proof limits in existing guardrail units, claim uncertainty or alternatives. In mixed units retain all substantive experience while moving proof and model-construction commentary outside the writer projection. No brevity quota, new field or label validator."
           },
           "applicability": {
             "type": "string",
-            "description": "Actual governing circumstances, referent, timing and prospective status not already carried by the statement; may be empty when the statement is complete. The two fields jointly retain every material condition, felt restriction, expectation, lived uncertainty, adverse outcome and capacity limit. Warnings about absent proof or unsupported alternatives remain private."
+            "description": "Only actual governing circumstances, referent, timing or conditions missing from the statement; otherwise empty. Preserve real uncertainty, unexplained experience, capacity limits and reported outcomes. State aims, expectations and prospective status in the statement. Notes about unestablished results, unspecified details, rejected inferences and model decisions stay in private claim uncertainty, alternatives or unprojected guardrails."
           },
           "claim_ids": {
             "type": "array",
@@ -565,7 +565,7 @@
     },
     "central_tensions": {
       "type": "array",
-      "description": "Optional supported analytical relationships orienting composition. Retain any unique substantive connection and its actual premises; do not make this a second required explanatory summary of the referenced units. No master theory, quota or rhetorical authority.",
+      "description": "Optional supported interpretive connections and their actual premises, not additional reported facts or private warnings about unsupported connections. Retain substantive relationships without promoting a model reading to a literal actor or universal cause. No duplicate summary, master theory, quota or rhetorical authority.",
       "items": {
         "type": "object",
         "additionalProperties": false,

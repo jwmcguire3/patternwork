@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PWQE51_RELEASE_IDENTITY } from "../../lib/question-engine/pwqe51-source.ts";
+import type { JsonObject } from "../../lib/question-engine/types.ts";
+import { digest } from "../../lib/server/reports/pwrp71-formulation-core.ts";
+import { runSourceAuthoredIfs, type IfsSourceCallMode, type IfsSourceResponse, type IfsSourceStage } from "../../lib/server/reports/pwrp71-source-pipeline.ts";
+import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
+
+const original = "# A moment at work\r\n\r\n## Time to pause\r\n\r\nYou called this the Pause.\r\n";
+const revised = original.replace("You called this", "We can call this");
+const label = { name_id: "label-1", name: "Pause", entity_kind: "ifs_part", role: "protective_part", author_generated: true, supporting_claim_ids: ["claim-1"] };
+const annotation = {
+  claims: [{ id: "claim-1", text: "There was room for a pause.", kind: "reported", constructs: [], scope: { level: "occurrence", description: "In this work situation." },
+    direct_evidence_ids: ["obs-1"], direct_counterevidence_ids: [], sequence_edge_ids: [], depends_on_claim_ids: [],
+    support_basis: ["direct_report"], rationale: "A direct answer about that moment.", remaining_uncertainty: [] }],
+  name_registry: [label], relationships: [], exile_assessments: [], passage_links: [{ anchor_id: "paragraph-1", claim_ids: ["claim-1"] }],
+};
+const accepted = { verdict: "accept", revision_target: "none", issues: [], summary: "Ready.", quality_assessment: { source_fidelity: "adequate", richness: "adequate", prose: "adequate" } };
+const problem = { id: "issue-1", category: "fidelity", owner: "manuscript", anchor_ids: ["paragraph-1"], evidence_ids: ["obs-1"],
+  problem: "The wording attributes the label to the person.", reader_impact: "It changes who coined the label.", requested_change: "Present it as a portrait label." };
+const reviseManuscript = { ...accepted, verdict: "revise", revision_target: "manuscript", issues: [problem], quality_assessment: { ...accepted.quality_assessment, source_fidelity: "revise" } };
+const reviseAnnotation = { ...accepted, verdict: "revise", revision_target: "annotation", issues: [{ ...problem, category: "annotation", owner: "annotation",
+  problem: "The graph misattributes the label.", reader_impact: "Later reporting could repeat the mistake.", requested_change: "Correct the attribution." }] };
+
+async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: unknown } = {}) {
+  const loaded = await loadPwrp71SourcePackage();
+  const source = Object.hasOwn(settings, "semanticRevisionLimit") ? {
+    ...loaded, policy: {...loaded.policy, ifs_pipeline: {
+      ...loaded.policy.ifs_pipeline, semantic_revision_limit: settings.semanticRevisionLimit as 1 | 2,
+    }},
+  } : loaded;
+  const body = {
+    format: "patternwork-router-evidence-v1", release_id: PWQE51_RELEASE_IDENTITY.questionRelease, snapshot_id: "snapshot-a", packet_id: "packet-a",
+    source_binding: { question_release: PWQE51_RELEASE_IDENTITY.questionRelease, runtime_version: PWQE51_RELEASE_IDENTITY.routerVersion, source_sha256: PWQE51_RELEASE_IDENTITY.sourceSha256 },
+    superseded_response_ids: [], invalidated_response_ids: [],
+    observations: [{ id: "obs-1", response_id: "response-1", item_id: "D65", option_id: "D65.a", occurrence_id: "occ-1", step_id: "step-1", basis: "actual_recalled", person_id: null }],
+    episodes: [{ id: "occ-1", basis: "actual_recalled", context: "work", distinct_from: [] }],
+    steps: [{ id: "step-row-1", occurrence_id: "occ-1", step_id: "step-1", observation_ids: ["obs-1"] }],
+    sequence_edges: [], target_resolutions: [], structural_evidence_summaries: [], missingness: [{ status: "unanswered" }], corrections: [],
+    referent_scopes: [], administration_provenance: [{ id: "admin-1", live_response_id: "response-1" }],
+  } satisfies JsonObject;
+  const packet = { ...body, content_sha256: digest(body) };
+  const canonicalSource = { ...packet, authored_question_context: { observations: [{ evidence_id: "obs-1", occurrence_id: "occ-1", capture: "self_stance", prompt: "What was your stance?", option_text: "I paused." }] } };
+  const sourceRecord = { situations: [{ answers: [{ question: "What was your stance?", answer: "I paused." }] }] };
+  const calls: { stage: IfsSourceStage; mode: IfsSourceCallMode; data: JsonObject }[] = [];
+  const saved: string[] = [];
+  const diagnostics: string[][] = [];
+  const repairs: {id: string; target: string; count: number}[] = [];
+  const result = await runSourceAuthoredIfs({ packet, source, canonicalSource, sourceRecord,
+    privacyIdentityContext: { respondentNames: ["Private Surname"] },
+    call: async (stage, data, mode) => {
+      calls.push({ stage, data: structuredClone(data), mode });
+      const attemptId = `attempt-${calls.length}`;
+      assert.ok(outputs.length >= calls.length, "Unexpected provider call.");
+      const item = outputs[calls.length - 1];
+      data.source_record = { tampered: true }; // Callback receives an isolated request snapshot.
+      if (item && typeof item === "object" && "finishReason" in item) return { ...item, attemptId } as IfsSourceResponse;
+      return { ok: true, output: item, finishReason: "stop", attemptId };
+    },
+    onAnnotation: (artifact, id) => { saved.push(`annotation:${id}`); artifact.draft.manuscript = "tampered"; },
+    onReview: (receipt, id) => { saved.push(`${receipt.verdict}:${id}`); receipt.review.issues = []; },
+    onDiagnostics: (_stage, _id, issues) => { diagnostics.push(issues.map(row => row.code)); },
+    onRepair: (id, target, count) => { repairs.push({id, target, count}); },
+  });
+  return { result, calls, saved, canonicalSource, sourceRecord, diagnostics, repairs };
+}
+
+test("source-first IFS accepts in three calls with exact prose and private annotation", async () => {
+  const { result, calls, saved, sourceRecord, canonicalSource } = await execute([{ manuscript: original }, annotation, accepted]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.deepEqual(calls.map(call => call.stage), ["manuscript", "annotation", "source_review"]);
+  assert.deepEqual(calls[0].data, { source_record: sourceRecord });
+  assert.deepEqual(calls[1].data.source, canonicalSource);
+  assert.deepEqual(calls[2].data.source, canonicalSource);
+  assert.equal(calls[1].data.manuscript, original);
+  assert.equal(calls[2].data.manuscript, original);
+  assert.equal(result.artifact.draft.manuscript, original);
+  const metadata = calls[2].data.annotation as JsonObject;
+  assert.equal(metadata.name_registry, undefined);
+  assert.equal((metadata.label_registry as JsonObject[])[0].label, "Pause");
+  assert.deepEqual(saved, ["annotation:attempt-2", "accept:attempt-3"]);
+});
+
+test("annotation-only repair preserves exact prose and requires fresh source review", async () => {
+  const fixed = { ...annotation, claims: [{ ...annotation.claims[0], rationale: "The label comes from the manuscript." }] };
+  const { result, calls, saved } = await execute([{ manuscript: original }, annotation, reviseAnnotation, fixed, accepted]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.deepEqual(calls.map(call => [call.stage, call.mode]), [["manuscript", "initial"], ["annotation", "initial"], ["source_review", "initial"], ["annotation", "semantic_repair"], ["source_review", "review_after_repair"]]);
+  assert.equal(calls[3].data.manuscript, original);
+  assert.equal(calls[4].data.manuscript, original);
+  assert.equal(result.artifact.draft.manuscript, original);
+  assert.deepEqual(saved, ["annotation:attempt-2", "revise:attempt-3", "annotation:attempt-4", "accept:attempt-5"]);
+});
+
+test("manuscript repair receives a reader brief then produces fresh annotation and review", async () => {
+  const mixed = { ...reviseManuscript, issues: [problem, { ...reviseAnnotation.issues[0], id: "issue-2" }] };
+  const { result, calls, sourceRecord } = await execute([{ manuscript: original }, annotation, mixed, { manuscript: revised }, annotation, accepted]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(calls.map(call => call.stage), ["manuscript", "annotation", "source_review", "manuscript", "annotation", "source_review"]);
+  assert.deepEqual(calls[3].data, { source_record: sourceRecord, previous_manuscript: original, repair: { problems: [{
+    passages: ["You called this the Pause."], problem: problem.problem, reader_impact: problem.reader_impact, requested_change: problem.requested_change,
+    answer_excerpts: [{ question: "What was your stance?", answer: "I paused.", context: "work", basis: "actual_recalled", kind: "self_stance" }],
+  }] } });
+  assert.equal(calls[4].data.manuscript, revised);
+  assert.equal(calls[5].data.manuscript, revised);
+});
+
+test("the pinned one-repair policy still bounds repair when selected", async () => {
+  const { result, calls, repairs } = await execute([{ manuscript: original }, annotation, reviseManuscript, { manuscript: revised }, annotation, reviseAnnotation], {semanticRevisionLimit: 1});
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, "semantic_repair_limit");
+  assert.equal(calls.length, 6);
+  assert.equal(repairs.length, 1);
+});
+
+test("a new finding after the first repair gets a second manuscript repair and fresh review", async () => {
+  const first = original + "\r\nA pause can leave space.\r\n";
+  const second = first.replace("You called this", "We can call this");
+  const third = second.replace("A pause can leave space.", "There can be room to pause.");
+  // Review-local IDs can repeat for a different issue, including an untouched passage.
+  const laterProblem = {...problem, anchor_ids: ["paragraph-2"], problem: "The wording overstates what follows from pausing.", reader_impact: "The effect could be mistaken for an established outcome.", requested_change: "Present the possibility without asserting an outcome."};
+  const laterReview = {...reviseManuscript, issues: [laterProblem]};
+  const {result, calls, repairs, saved} = await execute([
+    {manuscript: first}, annotation, reviseManuscript,
+    {manuscript: second}, annotation, laterReview,
+    {manuscript: third}, annotation, accepted,
+  ]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.equal(calls.length, 9);
+  assert.deepEqual(repairs, [{id: "attempt-3", target: "manuscript", count: 1}, {id: "attempt-6", target: "manuscript", count: 1}]);
+  assert.equal(calls[6].data.previous_manuscript, second);
+  assert.deepEqual((calls[6].data.repair as JsonObject).problems, [{
+    passages: ["A pause can leave space."], problem: laterProblem.problem, reader_impact: laterProblem.reader_impact, requested_change: laterProblem.requested_change,
+    answer_excerpts: [{question: "What was your stance?", answer: "I paused.", context: "work", basis: "actual_recalled", kind: "self_stance"}],
+  }]);
+  assert.equal(calls[7].data.manuscript, third);
+  assert.equal(calls[8].data.manuscript, third);
+  assert.equal(calls[8].mode, "review_after_repair");
+  assert.equal(result.artifact.draft.manuscript, third);
+  assert.equal(saved.at(-1), "accept:attempt-9");
+});
+
+test("a third rejection stops with the latest problem and no third repair", async () => {
+  const third = revised.replace("We can call this", "This portrait calls this");
+  const lastProblem = {...problem, problem: "A further source issue remains."};
+  const {result, calls, repairs} = await execute([
+    {manuscript: original}, annotation, reviseManuscript,
+    {manuscript: revised}, annotation, reviseManuscript,
+    {manuscript: third}, annotation, {...reviseManuscript, issues: [lastProblem]},
+  ]);
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.code, "semantic_repair_limit");
+    assert.equal(result.issues[0].message, lastProblem.problem);
+  }
+  assert.equal(calls.length, 9);
+  assert.equal(repairs.length, 2);
+});
+
+test("a second annotation repair keeps the latest revised manuscript", async () => {
+  const fixed = {...annotation, claims: [{...annotation.claims[0], rationale: "The portrait supplies this label."}]};
+  const {result, calls, repairs} = await execute([
+    {manuscript: original}, annotation, reviseManuscript,
+    {manuscript: revised}, annotation, reviseAnnotation,
+    fixed, accepted,
+  ]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.deepEqual(repairs.map(repair => repair.target), ["manuscript", "annotation"]);
+  assert.equal(calls.length, 8);
+  assert.equal(calls[6].stage, "annotation");
+  assert.equal(calls[6].data.manuscript, revised);
+  assert.equal(calls[7].data.manuscript, revised);
+  assert.equal(result.artifact.draft.manuscript, revised);
+});
+
+test("unchanged repairs and unsupported repair limits stop without further calls", async () => {
+  for (const [outputs, code, count] of [
+    [[{manuscript: original}, annotation, reviseManuscript, {manuscript: original}], "manuscript_unchanged", 4],
+    [[{manuscript: original}, annotation, reviseAnnotation, annotation], "annotation_unchanged", 4],
+    [[{manuscript: original}, annotation, reviseManuscript, {manuscript: revised}, annotation, reviseManuscript, {manuscript: revised}], "manuscript_unchanged", 7],
+  ] as const) {
+    const {result, calls} = await execute([...outputs]);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, code);
+    assert.equal(calls.length, count);
+  }
+  for (const limit of [undefined, 0, 3, 1.5, "2"]) {
+    const {result, calls} = await execute([], {semanticRevisionLimit: limit});
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "ifs_repair_policy");
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("incomplete, provider failure, raw privacy and source-invalid responses terminate without correction", async () => {
+  for (const [outputs, code, count] of [
+    [[{ ok: true, output: { manuscript: original }, finishReason: "length" }], "incomplete_manuscript", 1],
+    [[{ ok: false, kind: "provider_error", finishReason: null, message: "Failed." }], "provider_error", 1],
+    [[{ manuscript: original, unknown: { email: "private@example.test" } }], "respondent_privacy", 1],
+    [[{ manuscript: original }, { ...annotation, name_registry: [{ ...label, name: "Private Surname" }] }], "respondent_privacy", 2],
+    [[{ manuscript: original }, annotation, { verdict: "invalid_input" }], "source_invalid", 3],
+  ] as const) {
+    const { result, calls } = await execute([...outputs]);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, code);
+    assert.equal(calls.length, count);
+  }
+});
+
+test("review format correction preserves criticism on the unchanged candidate", async () => {
+  const bad = { ...reviseManuscript, issues: [{ ...problem, anchor_ids: ["unknown"] }] };
+  const { result, calls, diagnostics } = await execute([{ manuscript: original }, annotation, bad, accepted]);
+  assert.equal(result.ok, false);
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].mode, "format_correction");
+  const { format_correction, ...sameInputs } = calls[3].data;
+  assert.deepEqual(sameInputs, calls[2].data);
+  assert.deepEqual((format_correction as JsonObject).previous_output, bad);
+  assert.ok(diagnostics.at(-1)?.includes("review_correction_cannot_accept"));
+  const repaired = await execute([{ manuscript: original }, annotation, bad, reviseManuscript, { manuscript: revised }, annotation, accepted]);
+  assert.equal(repaired.result.ok, true, JSON.stringify(repaired.result));
+});
+
+test("annotation correction uses the same manuscript and provider-safe labels", async () => {
+  const bad = { ...annotation, passage_links: [{ anchor_id: "unknown", claim_ids: ["claim-1"] }] };
+  const { result, calls } = await execute([{ manuscript: original }, bad, annotation, accepted]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(calls[2].mode, "format_correction");
+  assert.equal(calls[2].data.manuscript, original);
+  const previous = (calls[2].data.format_correction as JsonObject).previous_output as JsonObject;
+  assert.equal(previous.name_registry, undefined);
+  assert.equal((previous.label_registry as JsonObject[])[0].label, "Pause");
+});
