@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import { consumeViewReportToken, issueReportViewCookie, authorizedSessionFromCookies } from "../../app/reports/_server/access.ts";
-import { reportViewRedirectResponse } from "../../app/reports/consume/route.ts";
+import { reportViewRedirectResponse } from "../../app/reports/consume/redirect-response.ts";
 import { authenticatedAssessmentSessionId } from "../../lib/server/assessment/http.ts";
 import { DefaultReportStatusAuthorization } from "../../lib/server/reports/status.ts";
 import { scopedAccessTokenHash } from "../../lib/server/security/access-token.ts";
