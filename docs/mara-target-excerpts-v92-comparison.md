@@ -44,6 +44,8 @@ Both calls completed on 2026-12-07, taking about 3 minutes 2 seconds and 3 minut
 
 Three earlier preparation failures are preserved separately. They concerned dependency populations and an identity-bearing offline request key; none reached a model call. Their corrections improved the test harness, not report prose.
 
+A later V93 preflight exposed a limit in the inherited dependency collector: Node loading hooks and a package-only cache sweep missed 63 loaded project modules and one snapshot package manifest. The statement that the 335 recorded files stayed unchanged remains verified, as does the actual native request contrast; those facts did not establish exhaustive dependency coverage. V93 adds the observed project-module cache population and package metadata, then independently audits successful file reads with zero unbound dependencies. V92's original records are preserved rather than retroactively relabeled as exhaustive.
+
 The terminal record is `.codex-temp/v92-target-excerpts-terminal.json` (`be3808f5d30a7059bc236b92aedb50c9eb954e888db0f386657642e3d40abcaf`). Independent reports are `.codex-temp/v92-runtime-review-terminal.json`, `.codex-temp/v92-blind-craft.md` and `.codex-temp/v92-source-fidelity.md`; the result summary is `.codex-temp/v92-result.json`.
 
 One sample per condition cannot establish that demonstrations never help. It does establish that this fixed package has not earned adoption or another draw. This was a first-author diagnostic, not an approved full-pipeline delivery. The target-quality goal remains active and unmet.
