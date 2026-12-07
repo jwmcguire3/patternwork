@@ -3,6 +3,13 @@ import Ajv2020 from "ajv/dist/2020.js";
 import test from "node:test";
 import { projectOpenRouterStrictSchemaObject } from "../../lib/server/openrouter/schema-projection.ts";
 import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
+import { formulationAuthoringSchema } from "../../lib/server/reports/pwrp71-formulation-compiler.ts";
+import { presentationAuthoringSchema } from "../../lib/server/reports/pwrp71-presentation.ts";
+import { reviewAuthoringSchema } from "../../lib/server/reports/pwrp71-review.ts";
+import { boundarySchema } from "../../lib/server/reports/pwrp71-boundary.ts";
+import { IFS_MANUSCRIPT_SCHEMA, ifsAnnotationAuthoringSchema } from "../../lib/server/reports/pwrp71-source-annotation.ts";
+import { ifsReviewAuthoringSchema } from "../../lib/server/reports/pwrp71-source-review.ts";
+import { constrainPwrp71ReferenceSchema } from "../../lib/server/reports/pwrp71-reference-schema.ts";
 import type { JsonObject } from "../../lib/question-engine/types.ts";
 
 function assertOpenAiStrictSchema(value: unknown, path = "$", root = true): void {
@@ -99,17 +106,26 @@ test("OpenAI strict projection declares types for primitive enum and const field
   assertOpenAiStrictSchema(wire);
 });
 
-test("all PWRP 7.1 draft report types and reviewer schema project to OpenAI strict-compatible shapes", async () => {
+test("all current PWRP 7.1 provider stage schemas project to OpenAI strict-compatible shapes", async () => {
   const source = await loadPwrp71SourcePackage();
-  const draft = projectOpenRouterStrictSchemaObject(source.schemas.reportDraft as JsonObject);
-  const review = projectOpenRouterStrictSchemaObject(source.schemas.reportReview as JsonObject);
-
-  // PWRP 7.1 uses this same draft schema for every report layer.
-  for (const reportType of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"]) {
-    assertOpenAiStrictSchema(draft, `$.${reportType}`);
+  const packet: JsonObject = { observations: [{id:"obs-1"}], episodes: [{id:"occurrence-1"}], referent_scopes: [] };
+  const stages = {
+    formulation: formulationAuthoringSchema(constrainPwrp71ReferenceSchema(source.schemas.reportFormulation as JsonObject, packet)),
+    presentation: presentationAuthoringSchema(source.schemas.reportPresentation as JsonObject),
+    narrative: source.schemas.reportNarrative,
+    review: reviewAuthoringSchema(source.schemas.reportReview as JsonObject),
+    boundary: boundarySchema(),
+    manuscript: IFS_MANUSCRIPT_SCHEMA,
+    annotation: ifsAnnotationAuthoringSchema(source.schemas.reportFormulation as JsonObject, packet, [{anchor_id:"paragraph-1",kind:"paragraph",section_id:"section-1",text:"A response."}]),
+    source_review: ifsReviewAuthoringSchema(),
+  };
+  let enumNodes = 0;
+  for (const [stage, local] of Object.entries(stages)) {
+    const wire = projectOpenRouterStrictSchemaObject(local as JsonObject);
+    assertOpenAiStrictSchema(wire, `$.${stage}`);
+    enumNodes += countEnumAndConstNodes(wire);
   }
-  assertOpenAiStrictSchema(review, "$.review");
-  assert.equal(countEnumAndConstNodes(draft) + countEnumAndConstNodes(review),
-    26,
-    "all 26 retained enum/const nodes, including explanatory judgments, are checked; conditional constraints remain locally validated");
+  assert.equal(enumNodes, 71, "all 71 retained enum/const nodes across the current stage schemas, including reference inventories and explanatory judgments, are checked");
+  assert.equal((stages.formulation.properties as JsonObject).report_type, undefined, "runtime report bindings are compiled after authoring");
+  assert.equal((stages.review.properties as JsonObject).reviewed_draft_sha256, undefined, "runtime review hashes are bound to the actual draft after authoring");
 });

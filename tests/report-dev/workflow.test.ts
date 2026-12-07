@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp,readFile,readdir,rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { renderPwrp71Markdown } from "../../lib/server/reports/pwrp71-render.ts";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,6 +10,7 @@ import { loadPwqe51SourcePackage } from "../../lib/question-engine/pwqe51-source
 import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 import { runAssessmentPlan } from "../../scripts/report-dev/assessment.ts";
 import { prepareReport,REPORT_ORDER,runReportBatch } from "../../scripts/report-dev/workflow.ts";
+import { offlinePwrp71StageOutput } from "../../lib/server/reports/qualification/offline-fixtures.ts";
 import { structuralReviewFixture } from "../../lib/server/reports/qualification/review-fixture.ts";
 import { assertNoRespondentClassification } from "../../lib/server/reports/content-boundary.ts";
 import { validatePwrp71ReviewQuality } from "../../lib/server/reports/pwrp71-review-quality.ts";
@@ -55,16 +55,15 @@ test("live report generation stops before dispatch when the local identity inven
 test("five real generator/review paths complete with an explicitly deterministic transport; durable attempts are reused",async()=>{
  const input=await inputs(),directory=await mkdtemp(path.join(os.tmpdir(),"pw-dev-generate-"));
  const packets=Object.fromEntries(REPORT_ORDER.map(type=>[type,prepareReport(input.assessment,type==="SYNTHESIS"?"IFS":type,input.questionSource,input.reportSource).packet]));
- const drafts:Partial<Record<ReportType,JsonObject>>={};let calls=0;
+ const schemas:string[]=[];let calls=0,pdfVerificationCalls=0;
  const transport:OpenRouterTransport={async generate(request){
   calls++;
   assert.doesNotThrow(()=>assertNoRespondentClassification(request));
   const type=REPORT_ORDER.find(t=>request.schemaName.toLowerCase().startsWith(`patternwork_${t.toLowerCase()}_`))!;
   assert.ok(type,request.schemaName);
   const packet=packets[type];
-  const output=request.schemaName.includes("_review_")
-    ? structuralReviewFixture({source:input.reportSource,packet,draft:drafts[type]!})
-    : (drafts[type]=draft(packet,type,input.reportSource.policy.release));
+  schemas.push(request.schemaName);
+  const output=offlinePwrp71StageOutput({source:input.reportSource,packet,request});
   return {ok:true,output,finishReason:"stop",usage:{generationId:`test-${calls}`,inputTokens:0,outputTokens:0,reasoningTokens:0,totalTokens:0,costMicros:0,currency:"USD",model:"offline/mock"}};
  }};
  try{
@@ -72,13 +71,18 @@ test("five real generator/review paths complete with an explicitly deterministic
    assert.equal(bytes.subarray(0,5).toString("ascii"),"%PDF-");
    const pageCount=Math.max(...Array.from(bytes.toString("latin1").matchAll(/\/Count (\d+)/gu),m=>Number(m[1])));
    const pngPages=Array.from({length:pageCount},()=>{const png=Buffer.alloc(128);Buffer.from("89504e47","hex").copy(png);return png;});
-   return {extractedText:renderPwrp71Markdown(Object.values(drafts)[0]!),pageCount,pngPages};
+   const type=REPORT_ORDER[pdfVerificationCalls++ % REPORT_ORDER.length];
+   const artifact=JSON.parse(await readFile(path.join(directory,type,"artifact.json"),"utf8"));
+   return {extractedText:artifact.report_markdown,pageCount,pngPages};
   }}};
   const result=await runReportBatch(options);
   assert.equal(result.failed,false,JSON.stringify(result.reports));
-  assert.equal(calls,10);assert.equal(result.narrativeEvaluation,"deterministic_transport_only");
+  assert.equal(calls,27);assert.equal(result.providerAttempts,27);assert.equal(pdfVerificationCalls,5);assert.equal(result.narrativeEvaluation,"deterministic_transport_only");
   assert.equal(result.operationalApproval,false);
   for(const type of REPORT_ORDER){
+   assert.deepEqual(schemas.filter(schema=>schema.startsWith(`patternwork_${type.toLowerCase()}_`)),
+    (type==="IFS"?["manuscript_1","annotation_1","source_review_1"]:["formulation_7","boundary_1","presentation_2","boundary_1","narrative_4","review_candidate_9"])
+     .map(stage=>`patternwork_${type.toLowerCase()}_pwrp71_${stage}`));
    const saved=JSON.parse(await readFile(path.join(directory,type,"artifact.json"),"utf8"));
    assert.equal(await readFile(path.join(directory,type,"report.md"),"utf8"),saved.report_markdown);
    const pdf=await readFile(path.join(directory,type,"report.pdf"));
@@ -86,7 +90,7 @@ test("five real generator/review paths complete with an explicitly deterministic
    assert.equal(verification.sha256,createHash("sha256").update(pdf).digest("hex"));
   }
   const requestsDirectory=path.join(directory,"provider","requests");
-  const requestFiles=await readdir(requestsDirectory);assert.equal(requestFiles.length,10);
+  const requestFiles=await readdir(requestsDirectory);assert.equal(requestFiles.length,27);
   for(const file of requestFiles){
    const exported=JSON.parse(await readFile(path.join(requestsDirectory,file),"utf8"));
    assert.equal(exported.wirePayload.messages[0].content,exported.request.system);
@@ -95,7 +99,7 @@ test("five real generator/review paths complete with an explicitly deterministic
    assert.equal(exported.wirePayload.model,"openai/gpt-6-luna");
   }
   const second=await runReportBatch(options);
-  assert.equal(second.failed,false,JSON.stringify(second.reports));assert.equal(calls,10,"resume must not repeat settled provider calls");
+  assert.equal(second.failed,false,JSON.stringify(second.reports));assert.equal(calls,27,"resume must not repeat settled provider calls");assert.equal(second.providerAttempts,27);assert.equal(pdfVerificationCalls,10);
  }finally{await rm(directory,{recursive:true,force:true});}
 });
 
@@ -104,10 +108,10 @@ test("review completeness is not satisfied by a valid schema or by counting word
  const value=draft(packet,"IFS",input.reportSource.policy.release);
  const review=structuralReviewFixture({source:input.reportSource,packet,draft:value});
  assert.equal(validatePwrp71ReviewQuality(review,value,packet).length,0);
- const missing=structuredClone(review);(missing.evidence_coverage as JsonObject[]).pop();
- assert.ok(validatePwrp71ReviewQuality(missing,value,packet).some(x=>x.code==="review_coverage_incomplete"));
  const falseAccept=structuredClone(review);((falseAccept.quality_assessment as JsonObject).semantic_completeness as JsonObject).status="revise";
  assert.ok(validatePwrp71ReviewQuality(falseAccept,value,packet).some(x=>x.code==="review_quality_verdict"));
- const duplicate=structuredClone(review);(duplicate.evidence_coverage as JsonObject[]).push((duplicate.evidence_coverage as JsonObject[])[0]);
- assert.ok(validatePwrp71ReviewQuality(duplicate,value,packet).some(x=>x.code==="review_coverage_reference"));
+ const unsupportedCompleteness=structuredClone(falseAccept);unsupportedCompleteness.verdict="revise";
+ assert.ok(validatePwrp71ReviewQuality(unsupportedCompleteness,value,packet).some(x=>x.code==="review_completeness_basis"),"a deficient completeness judgment needs a substantive omission");
+ const unresolvedOmission=structuredClone(review);unresolvedOmission.issues=[{id:"omission-1",category:"material_omission",repair_owner:"formulation",editorial_dimensions:[],evidence_ids:[(packet.observations as JsonObject[])[0].id],reason:"The response meaning is absent.",requested_change:"Represent its supported meaning.",reader_impact:""}];
+ assert.ok(validatePwrp71ReviewQuality(unresolvedOmission,value,packet).some(x=>x.code==="selection_revision_basis"),"adequate selection cannot coexist with an unresolved upstream omission");
 });

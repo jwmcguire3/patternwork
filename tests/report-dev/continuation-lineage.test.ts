@@ -1,106 +1,73 @@
-import { REPORT_DEV_EXPERIMENTAL_CANDIDATE_V1 } from "../../lib/server/openrouter/policy.ts";
-import { writeHistoricalRunFixture } from "./historical-run-fixture.ts";
 import assert from "node:assert/strict";
-import { cp,mkdir,mkdtemp,readFile,rm,writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import type { JsonObject,ReportType } from "../../lib/question-engine/types.ts";
+import { REPORT_DEV_EXPERIMENTAL_CANDIDATE_V1 } from "../../lib/server/openrouter/policy.ts";
 import { loadPwqe51SourcePackage } from "../../lib/question-engine/pwqe51-source.ts";
-import { loadPwrp71SourcePackage, type Pwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
+import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 import { runAssessmentPlan } from "../../scripts/report-dev/assessment.ts";
-import { loadPwrp71ContinuationSeed,loadPwrp71ReviewRetrySeed,prepareReport,runReportBatch } from "../../scripts/report-dev/workflow.ts";
-import { structuralReviewFixture } from "../../lib/server/reports/qualification/review-fixture.ts";
+import { runReportBatch, type RunReportBatchOptions } from "../../scripts/report-dev/workflow.ts";
 
-async function inputs(){
- const [questionSource,reportSource]=await Promise.all([loadPwqe51SourcePackage(),loadPwrp71SourcePackage()]);
- const assessment=runAssessmentPlan(JSON.parse(await readFile("scripts/report-dev/cases/ellis.json","utf8")),questionSource);
- return {assessment,questionSource,reportSource};
-}
-function draft(packet:JsonObject,type:ReportType,release:string):JsonObject{
- const obs=(packet.observations as JsonObject[])[0];
- return {report_release:release,release_id:packet.release_id,snapshot_id:packet.snapshot_id,evidence_sha256:packet.content_sha256,
-  report_type:type,title:"Isolated lineage fixture",title_claim_ids:[],content_status:"complete",
-  sections:[{id:"s1",heading:"Recorded response",text:"A selected response was retained.",claim_ids:["c1"]}],
-  claims:[{id:"c1",text:"A selected response was retained.",kind:"reported",constructs:[],
-    scope:{level:"occurrence",occurrence_ids:[obs.occurrence_id],person_ids:[],description:"One recorded occurrence."},
-    evidence_ids:[obs.id],counterevidence_ids:[],sequence_edge_ids:[],depends_on_claim_ids:[],support_basis:["direct_report"],rationale:"Fixture only.",remaining_uncertainty:[]}],
-  name_registry:[],relationships:[],reflection_questions:[]};
-}
-function revise(source:Pwrp71SourcePackage,packet:JsonObject,value:JsonObject):JsonObject{
- const result=structuralReviewFixture({source,packet,draft:value,verdict:"revise",issues:[{
-  id:"i1",category:"voice",claim_ids:["c1"],section_ids:["s1"],name_ids:[],relationship_ids:[],evidence_ids:[],
-  reason:"The fixture requests a bounded wording revision.",requested_change:"Clarify the sentence without changing its evidence scope.",
- }]});
- (result.quality_assessment as JsonObject).narrative_quality={status:"revise",rationale:"A bounded wording revision is requested."};
- return result;
-}
-async function markFixtureUsageReported(directory:string){
- const attemptsPath=path.join(directory,"provider/attempts.json"),attempts=JSON.parse(await readFile(attemptsPath,"utf8")) as {attempts:Array<Record<string,unknown>>};
- for(const attempt of attempts.attempts)attempt.usageStatus="reported";
- await writeFile(attemptsPath,`${JSON.stringify(attempts,null,2)}\n`);
+async function inputs() {
+  const [questionSource, reportSource] = await Promise.all([loadPwqe51SourcePackage(), loadPwrp71SourcePackage()]);
+  const assessment = runAssessmentPlan(JSON.parse(await readFile("scripts/report-dev/cases/ellis.json", "utf8")), questionSource);
+  return { assessment, questionSource, reportSource };
 }
 
-async function makeLineage(root:string){
- const input=await inputs(),runs=path.join(root,"runs");await mkdir(runs,{recursive:true});
- const {packet}=prepareReport(input.assessment,"IFS",input.questionSource,input.reportSource);
- const initialDirectory=path.join(runs,"initial-review-validation-failure");
- const initialDraft=draft(packet,"IFS",input.reportSource.policy.release);
- const invalid=structuralReviewFixture({source:input.reportSource,packet,draft:initialDraft});
- (invalid.evidence_coverage as JsonObject[])[0].disposition="missing";
- const initial=await writeHistoricalRunFixture({...input,directory:initialDirectory,mode:"generate",steps:[{phase:"initial",output:initialDraft},{phase:"review",output:invalid}]});
- assert.equal((initial.reports.IFS as {failure?:{code:string}}).failure?.code,"review_validation_failed",JSON.stringify(initial.reports));
- await markFixtureUsageReported(initialDirectory);
- const retrySeed=await loadPwrp71ReviewRetrySeed({sourceRunDirectory:initialDirectory,outputRoot:root,...input});
- const parentDirectory=path.join(runs,"review-retry-parent");
- await writeHistoricalRunFixture({...input,directory:parentDirectory,mode:"review-retry",reviewRetry:retrySeed,steps:[{phase:"review_retry",output:revise(input.reportSource,packet,retrySeed.previousDraft)}]});
- await markFixtureUsageReported(parentDirectory);
- const parentSeed=await loadPwrp71ContinuationSeed({sourceRunDirectory:parentDirectory,outputRoot:root,...input});
- const continueDirectory=path.join(runs,"demonstrated-continue");
- const replacement=draft(packet,"IFS",input.reportSource.policy.release);
- await writeHistoricalRunFixture({...input,directory:continueDirectory,mode:"continue",continuation:parentSeed,steps:[{phase:"repair",output:replacement},{phase:"review_after_repair",output:revise(input.reportSource,packet,replacement)}]});
- await markFixtureUsageReported(continueDirectory);
- return {input,continueDirectory,parentDirectory};
-}
-
-test("accepts an isolated two-attempt continue run with a validated review-retry parent",async()=>{
- const root=await mkdtemp(path.join(os.tmpdir(),"pw-continue-lineage-"));
- try{
-  const fixture=await makeLineage(root);
-  const seed=await loadPwrp71ContinuationSeed({sourceRunDirectory:fixture.continueDirectory,outputRoot:root,...fixture.input});
-  assert.equal(seed.sourceDraftSha256.length,64);
-  assert.equal(seed.sourceReviewSha256.length,64);
-  assert.equal(seed.sourceRunBindingSha256.length,64);
- }finally{await rm(root,{recursive:true,force:true});}
+test("retired recovery modes reject before inspecting sources or seeds, dispatching, or creating artifacts", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "pw-retired-recovery-"));
+  let calls = 0;
+  // Reading these would prove that a retired mode crossed the migration guard.
+  const unreadable = new Proxy({}, { get() { throw new Error("Retired route inspected a source or seed."); } });
+  try {
+    for (const mode of ["continue", "review-retry", "review-closure"] as const) {
+      await assert.rejects(runReportBatch({ mode, directory: path.join(root, mode), types: ["IFS"],
+        assessment: unreadable, questionSource: unreadable, reportSource: unreadable,
+        continuation: unreadable, reviewRetry: unreadable, citationClosure: unreadable,
+        recoverySource: { sourceRunDirectory: path.join(root, "missing-source"), outputRoot: root },
+        transport: { async generate() { calls++; throw new Error("Retired route reached transport."); } },
+      } as unknown as RunReportBatchOptions), /Legacy recovery modes are read-only under formulation-first.*Generate afresh or use --formulation/u);
+    }
+    assert.equal(calls, 0);
+    assert.deepEqual(await readdir(root), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("refuses continuation journals with unknown attempts and ambiguous exact parents",async()=>{
- const root=await mkdtemp(path.join(os.tmpdir(),"pw-continue-lineage-"));
- const ambiguousRoot=await mkdtemp(path.join(os.tmpdir(),"pw-continue-ambiguous-"));
- try{
-  const fixture=await makeLineage(root),attemptsPath=path.join(fixture.continueDirectory,"provider/attempts.json");
-  const attempts=JSON.parse(await readFile(attemptsPath,"utf8")) as {attempts:Array<Record<string,unknown>>};attempts.attempts[0].usageStatus="unknown";
-  await writeFile(attemptsPath,JSON.stringify(attempts));
-  await assert.rejects(loadPwrp71ContinuationSeed({sourceRunDirectory:fixture.continueDirectory,outputRoot:root,...fixture.input}),/unsettled/u);
-
-  const ambiguous=await makeLineage(ambiguousRoot);
-  await cp(ambiguous.parentDirectory,path.join(ambiguousRoot,"runs","duplicate-parent"),{recursive:true});
-  await assert.rejects(loadPwrp71ContinuationSeed({sourceRunDirectory:ambiguous.continueDirectory,outputRoot:ambiguousRoot,...ambiguous.input}),/missing or ambiguous/u);
- }finally{await Promise.all([rm(root,{recursive:true,force:true}),rm(ambiguousRoot,{recursive:true,force:true})]);}
+test("supported modes reject legacy recovery seeds and profiles before dispatch or artifact writes", async () => {
+  const input = await inputs();
+  const root = await mkdtemp(path.join(os.tmpdir(), "pw-recovery-seeds-"));
+  let calls = 0;
+  const retiredInputs = [
+    { options: { continuation: {} }, error: /other modes reject continuation seeds/u },
+    { options: { reviewRetry: {} }, error: /other modes reject review-retry seeds/u },
+    { options: { citationClosure: {} }, error: /Citation review requires exactly one source-bound derivation seed/u },
+    { options: { recoveryProfileId: "report-dev-luna-high-128k-bounded-structure-v1" }, error: /Recovery profile requires continue mode/u },
+  ];
+  try {
+    for (const mode of ["prepare", "generate"] as const) {
+      for (const [index, retired] of retiredInputs.entries()) {
+        await assert.rejects(runReportBatch({ ...input, mode, directory: path.join(root, `${mode}-${index}`), types: ["IFS"],
+          testTransport: true, ...retired.options,
+          transport: { async generate() { calls++; throw new Error("Legacy seed reached transport."); } },
+        } as unknown as RunReportBatchOptions), retired.error);
+      }
+    }
+    assert.equal(calls, 0);
+    assert.deepEqual(await readdir(root), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-
-test("historical 20k candidates cannot dispatch new generation or recovery calls, including deterministic transports", async () => {
- const input = await inputs();
- const root = await mkdtemp(path.join(os.tmpdir(), "pw-historical-block-"));
- let calls = 0;
- try {
-  for (const mode of ["generate", "continue", "review-retry", "review-closure"] as const) {
-   await assert.rejects(runReportBatch({ ...input, directory:path.join(root,mode), types:["IFS"], mode,
-    candidateId:REPORT_DEV_EXPERIMENTAL_CANDIDATE_V1.id, testTransport:true, aggregateMicros:500_000, perCallMicros:500_000,
-    transport:{ async generate() { calls++; throw new Error("Historical candidate reached transport."); } },
-   }), /Historical 20k candidates cannot make new calls/u);
-  }
-  assert.equal(calls, 0);
- } finally { await rm(root, {recursive:true,force:true}); }
+test("historical 20k candidates cannot dispatch fresh generation, including deterministic transports", async () => {
+  const input = await inputs();
+  const root = await mkdtemp(path.join(os.tmpdir(), "pw-historical-block-"));
+  let calls = 0;
+  try {
+    await assert.rejects(runReportBatch({ ...input, directory: path.join(root, "generate"), types: ["IFS"], mode: "generate",
+      candidateId: REPORT_DEV_EXPERIMENTAL_CANDIDATE_V1.id, testTransport: true, aggregateMicros: 500_000, perCallMicros: 500_000,
+      transport: { async generate() { calls++; throw new Error("Historical candidate reached transport."); } },
+    }), /Historical 20k candidates cannot make new calls/u);
+    assert.equal(calls, 0);
+    assert.deepEqual(await readdir(root), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
