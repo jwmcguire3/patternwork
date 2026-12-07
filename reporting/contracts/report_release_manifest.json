@@ -1,7 +1,7 @@
 {
   "report_release": "PWRP-7.1.0-candidate.1",
   "kind": "content_binding_not_approval",
-  "content_binding": "a33f22ddd92a9d6f1d48920c417213d48d24dd5ef2da1231df30c19f8c233e35",
+  "content_binding": "4410be89f7af58c9d658ddd23400b5179aec91157ac9caf131224e425f640ea4",
   "files": {
     "contracts/ADDED_CHANNELS.md": "181010878a5955f3912498054e3520a9c192ebc72014d0277c978851d2dbfbde",
     "contracts/CONSTRUCT_GUIDE.md": "67897ae0c122b5aadb7152d1c73327a9ae87fc5c0b4470f3b534a92077ee09dc",
@@ -25,7 +25,7 @@
     "prompts/11_PRESENTATION_PROMPT.md": "be6eb9aa2dc107bf0f35087a5e8c4599141c0464c1727280352b3f031833febc",
     "prompts/12_IFS_AUTHOR_PROMPT.md": "e7ec386d0819968fa8a2c500622d4ffc3ac253195784b6313355bab5a18bd5d9",
     "prompts/13_IFS_ANNOTATION_PROMPT.md": "820787e5b83ff7f03ebd70e2cc65d0e7837028ab010f0497fc1296042cecf8bd",
-    "prompts/14_IFS_SOURCE_REVIEW_PROMPT.md": "65078bf238d17e6629a50b81218c7e49114cac0792571351dad9d04ca937e679",
+    "prompts/14_IFS_SOURCE_REVIEW_PROMPT.md": "b6c783171916a632efb7e73a28f05129b8a9ceef2ecad2083dae7ec0ea026aef",
     "schemas/report_draft.schema.json": "b8e785bda204c07b10ee8286595eb03af78625a154dd26a68cc8c0eeec4b2a1a",
     "schemas/report_formulation.schema.json": "a0a3024d3f9cbd781789df142ed9cf9d6a631fb1b215e02ba4308a4c9cd01b6b",
     "schemas/report_narrative.schema.json": "91bc71e04119466a5d00ce99d9d4d56e8bf45df99a66b2822f8249b9e384c00a",
