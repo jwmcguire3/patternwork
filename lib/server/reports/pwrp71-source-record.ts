@@ -248,7 +248,7 @@ export function buildIfsAnswerRecord(packet: JsonObject, authoredQuestionContext
   });
 
   return {
-    basis: "These are selected questionnaire answers with their exact authored questions. Situation labels group source material. Only explicit comparisons establish sameness or distinctness, and list order does not establish chronology. Selections sharing a response label came from one question administration. Braced text is an authored placeholder. A stated aim describes what was sought, and a remembered expectation describes what was expected at the time.",
+    basis: "These are selected questionnaire answers with their exact authored questions. Situation labels group source material. Only explicit comparisons establish whether recalled situations refer to the same occurrence or distinct occurrences, and list order does not establish chronology. Selections sharing a response label came from one question administration. Braced text is an authored placeholder. A stated aim describes what was sought, and a remembered expectation describes what was expected at the time.",
     situations,
     ...(scopes.length ? { referent_scopes: scopes.map(scope => ({ person: reference(personIds, scope.person_id), role: scope.role })) } : {}),
     ...(comparisons.length ? { context_comparisons: comparisons.map(comparison => ({
