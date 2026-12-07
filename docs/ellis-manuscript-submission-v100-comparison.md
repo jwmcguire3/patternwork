@@ -1,0 +1,43 @@
+# V100: direct manuscript submission did not earn adoption
+
+7 December 2026. Two fresh whole-article first drafts through Codex CLI Sol 6.1 xhigh, low verbosity, 40 minutes per call and no API spending cap. Both received the same complete Ellis source and current author commission. Control returned the ordinary manuscript JSON; candidate returned Markdown, with only the disclosed output sentence, two necessary wrapper sentences and native schema omission changed. Neither writer received the target, prior articles, meanings, plan or feedback.
+
+**Keep the current pipeline.** The strict controlled comparison failed on undeclared request-envelope differences. Separately, the untouched articles could be verified and read: the anonymous craft reader narrowly preferred Markdown, with a mixed verdict; the source reader found richer supported development there, plus one local overstatement. This supplies no qualifying clear prose gain and no basis for adoption, another format variant or Mara confirmation.
+
+Read the original [JSON article](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.report-dev/ellis-manuscript-submission-v100-20261207/arm-1/manuscript.md>), original [Markdown article](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.report-dev/ellis-manuscript-submission-v100-20261207/calls/02/output.md>), and [complete target](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.report-dev/prompt-evaluation-20261019/voice-bible/Ellis_IFS_Report_New.md>). No failed artifact was filled in or rewritten. Anonymous exports are byte-identical diagnostic copies outside the frozen run directory.
+
+## What the articles show
+
+| Dimension | Current JSON article | Direct Markdown article |
+| --- | --- | --- |
+| Naturalness | Often plain, but phrases such as “recognizable stopping condition” and “Neither answer establishes…” keep the reader at a distance. | More natural in some passages, including “The request still encounters your limits”; still uses commentary such as “That distinction matters” and “In an explicitly different wait.” |
+| Development | Strong connection among attempts to make feelings bearable; clear account of unavailable speech and the different overload responses. | Better comparison of explanations seeking relief versus closeness, and more development of visible wanting versus responsibility for meeting it. |
+| Richness | Substantial and source-faithful despite selecting fewer accounts. | Adds the capacity to wait while uncertainty remains uncomfortable, and develops more relational possibilities. These add understanding rather than merely length. |
+| Arc and ending | Some repeated explanations, but a more concentrated ending around space and connection. | More intermediate connections, but some overlap between repair, information and readiness; the return to own pace is humane rather than a stronger emotional landing. |
+| Fidelity | Substantively faithful. | Substantively faithful overall; one local reply-to-information inference exceeds the established outcome. |
+
+Markdown's strongest passage distinguishes showing a want from making someone wholly responsible for meeting it. It then makes another person's capacity something that might be discussed together, rather than anticipated and contained alone. Its comparison of explanation after a mistake with explanation toward repair also preserves different purposes and develops a useful reciprocal possibility: explaining need not demand immediate closeness in return.
+
+Those gains do not eliminate the recurring writing pattern. Both articles repeatedly explain what an experience establishes, qualify that explanation, then draw another explicit distinction. Markdown's extra connections do not consistently produce a more absorbing whole. The independent reader's verdict was a narrow or mixed preference, not the prospective clear whole-article gain. Root read both complete drafts and agrees with the concrete comparison.
+
+The target still creates more cumulative force through relationships between concerns and consequences felt by the person. Its supported help passage makes partial disclosure's cost concrete: a kind response can miss how much need remains concealed. Its final distinction gathers the article into a consequential ending. Some of its Critic and withdrawal motives exceed the source; those claims receive no insight credit. The target also contains repetition. Its original generation conditions remain unknown, and this result says nothing against Sol 6.1's demonstrated ability to write it.
+
+The source assessor's local concern is precise. Markdown says, “Receiving information did not immediately create a wish to re-engage,” after a reply arrives. The source establishes the reply and continued lack of desire to answer; it does not establish that the sought practical information arrived. That changes the paragraph's inference but does not invalidate the whole portrait. The articles remain unedited, and a unique omitted detail was not treated as an automatic veto.
+
+## The testing failure and its limits
+
+Original root session 61451 exited 1. Both native model processes individually exited 0, with one inference and one completed public message each, no tools, retry, correction, repair or replay. The run lasted 16:43:34–16:49:49 UTC. Its original status remains `STOPPED_NO_RETRY`.
+
+The candidate's first failed predicate was the inherited request projector's requirement for a top-level `type` field. Its actual request omitted that field and three client metadata fields present in control: `guardian_credits_requested`, `ws_request_header_x_openai_internal_codex_responses_lite`, and `x-codex-ws-stream-request-start-ms`. The last absence also prevents the frozen request-start timing check. Candidate `text.format` was absent as prospectively allowed; that was not the failure.
+
+Independent inspection found every other present envelope/context field equal under the declared transformations. Both public texts passed privacy, exact completed-message byte binding, lossless decoding and ordinary manuscript parsing. Source/inputs/binaries, cleanup and process absence also passed. **These separate facts do not make the strict comparison pass.** The transport cause and effect are unestablished; dropping or inventing the missing fields after the run would change the criteria.
+
+The nine focused checks and prelaunch reconstruction passed, but the synthetic plain-output fixtures retained the control's request type and WebSocket metadata. They therefore missed the actual boundary difference. Any future work that needs this submission mode must qualify the real request shape and timing evidence prospectively. It must not infer compatibility from a synthetic format-field change alone. V100 does not authorize another draw to do that.
+
+Two smaller checking failures are preserved. Initial preparation under the default execution host failed the task-folder permission check before any model call; preserving its empty folder and using the established elevated host resolved that without a source change. The terminal observer initially expected two undeclared differences and stopped when it found four. Its reporting-only correction enumerated the complete census; all four still fail the original contract. Neither correction is a prose improvement.
+
+## Disposition
+
+The [root assessment](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.codex-temp/v100-root-assessment.json>) binds the [failed terminal qualification](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.codex-temp/v100-runtime-review-terminal.json>), [complete-source review](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.codex-temp/v100-source-output-review.md>) and [anonymous craft review](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.codex-temp/v100-blind-craft-review.md>). All 433 preparation bindings, 40 run files, six selected request-trace files and 220 current source files were revalidated. The original prospective protocol is unchanged.
+
+No product change, delivery approval or claim of a fully unaided pipeline run follows: these were two initial-author diagnostics, without downstream annotation/review/repair. The observed Markdown text still contains the prose habit, but the invalid strict contrast cannot prove the causal effect of output format. V62's earlier mixed plain-output result remains separate evidence under its different meaning-note assignment. The report-quality goal remains active and unmet.
