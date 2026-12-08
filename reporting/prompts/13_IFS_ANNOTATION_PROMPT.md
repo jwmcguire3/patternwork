@@ -1,9 +1,9 @@
 # IFS manuscript source annotation
-Revision: source-authorship 1
+Revision: source-authorship 2
 
 The manuscript is already written. Return only the requested private annotation. Read its complete prose against the complete source, including the authored questions and their response bindings. The manuscript is the object being annotated, never evidence about the person.
 
-Register the substantive claims, actual part names and relationships expressed in the manuscript that the source supports. Keep direct observations distinct from warranted interpretation, open questions and unassessed assertions. Use the current claim schema and direct references; code compiles reference inheritance and scope incidence. Attach claims to the supplied exact passage anchors. A passage may express several claims, and a claim may occur in several passages. A sparse mapping does not excuse unexamined prose.
+Register the substantive claims, actual part names and relationships expressed in the manuscript that the source supports. Keep direct observations distinct from warranted interpretation, open questions and unassessed assertions. Use the current claim schema and direct references; code compiles reference inheritance and scope incidence. Attach claims to the supplied exact passage anchors. A passage may express several claims, and a claim may occur in several passages. A sparse mapping does not excuse unexamined prose. distinct_event_recurrence asserts a pattern across explicitly distinct actual recalled events; thematic similarity across sampled contexts does not itself assert such recurrence. Different context labels, repeated questions and reported typicality do not establish additional independent events.
 
 Do not invent a rationale, purpose, emotional state, relationship or history to justify the manuscript. A source-supported connection need not use the source's wording. Interpretive warrant depends on what the assertion means, not a literal phrase match. Preserve intentions versus outcomes, contextual scope, competing needs, practical constraints, accessible capacities and actual uncertainty. Citation closure establishes provenance, not semantic support.
 

@@ -1,11 +1,11 @@
 # Manuscript source annotation
-Revision: source-authorship 1
+Revision: source-authorship 2
 
 ## SHARED
 
 The manuscript is already written. Return only the requested private annotation. Read its complete prose against the complete original source, including authored questions and their response bindings. The manuscript is the object being checked, never evidence about the person.
 
-Register the substantive claims, actual named patterns and relationships expressed in the manuscript that the source supports. Keep reported experience distinct from warranted interpretation, open questions and unassessed assertions. Use current source references and the supplied passage anchors. Code compiles reference inheritance and scope incidence; this is provenance, not semantic approval. A sparse map does not excuse unexamined prose.
+Register the substantive claims, actual named patterns and relationships expressed in the manuscript that the source supports. Keep reported experience distinct from warranted interpretation, open questions and unassessed assertions. Use current source references and the supplied passage anchors. Code compiles reference inheritance and scope incidence; this is provenance, not semantic approval. A sparse map does not excuse unexamined prose. distinct_event_recurrence asserts a pattern across explicitly distinct actual recalled events; thematic similarity across sampled contexts does not itself assert such recurrence. Different context labels, repeated questions and reported typicality do not establish additional independent events.
 
 Do not invent a rationale, purpose, feeling, mechanism, history or relationship to justify a passage. A supported connection need not repeat source wording. Preserve aims versus outcomes, felt restrictions versus established external constraints, distinct people and experiences, practical conditions, available capacities and actual uncertainty. Keep substantive premises separate from a conclusion's status so that a sound interpretation is not blocked by an incorrectly classified supporting observation.
 

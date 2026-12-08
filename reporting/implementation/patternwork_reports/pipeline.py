@@ -215,7 +215,7 @@ class ReportContract:
             if claim['kind'] == 'supported_interpretation' and 'handoff' in claim['constructs']:
                 require(any(edges[g]['relation']=='before' for g in claim['sequence_edge_ids']),
                         'Handoff lacks a reported sequential relation.')
-            if claim['kind'] == 'supported_interpretation' and ('recurrence' in claim['constructs'] or scope['level']=='recurring_within_context'):
+            if claim['kind'] == 'supported_interpretation' and ('distinct_event_recurrence' in claim['constructs'] or scope['level']=='recurring_within_context'):
                 evidence_eps={obs[e]['occurrence_id'] for e in claim['evidence_ids']}
                 require(len(evidence_eps)>1, 'Recurrence cannot be manufactured from one occurrence.')
                 for a in evidence_eps:

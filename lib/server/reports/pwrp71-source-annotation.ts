@@ -13,6 +13,8 @@ import { validatePwrp71ReportDraft, type Pwrp71ReportArtifact } from "./pwrp71-v
 
 const ANNOTATION_CONTRACT = "PWRP-SOURCE-ANNOTATION-2";
 const graphFields = ["claims", "name_registry", "relationships", "exile_assessments"] as const;
+const DESCRIPTIVE_LABEL_REPORT_TYPES: readonly ReportType[] = ["MAP", "PV", "ATT"];
+const NON_IFS_LABEL_AUTHORING_SCHEMA = "nonifs-descriptive-1";
 
 export const SOURCE_MANUSCRIPT_SCHEMA: JsonObject = {
   type: "object",
@@ -122,6 +124,12 @@ export function sourceAnnotationAuthoringSchema(formulationSchema: JsonObject, p
     fields.layer_references = reference;
   }
   fields.name_registry.items.properties.author_generated = { const: true };
+  if (DESCRIPTIVE_LABEL_REPORT_TYPES.includes(reportType)) {
+    fields.name_registry.items.properties.role = { type: "string", const: "descriptive_pattern" };
+    fields.name_registry.items.properties.entity_kind = {
+      type: "string", enum: ["state_pattern", "relational_pattern", "descriptive_pattern"],
+    };
+  }
   const sequenceReferences = fields.claims.items.properties.sequence_edge_ids;
   const edgeIds = rows(packet.sequence_edges).map(edge => edge.id);
   if (edgeIds.length) sequenceReferences.items.enum = edgeIds;
@@ -159,6 +167,8 @@ export function annotationRulesDigest(source: Pwrp71SourcePackage, reportType: R
     report_type: reportType,
     prompt: sourceStagePrompt(source, reportType, "annotation"),
     schema: source.schemas.reportFormulation,
+    ...(DESCRIPTIVE_LABEL_REPORT_TYPES.includes(reportType)
+      ? { label_authoring_schema: NON_IFS_LABEL_AUTHORING_SCHEMA } : {}),
   });
 }
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 export interface ValidationIssue { code: string; path: string; message: string }
-export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-3-inherited-label-scope";
+export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-4-distinct-event-recurrence";
 export type AcceptedClaimGraphLayers = Readonly<Record<string, Record<string, unknown>>>;
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -192,7 +192,7 @@ export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet:
 
     const level = String(scope.level);
     const evidenceRows = [...current].map((id) => observations.get(id)!);
-    const isRecurrence = (Array.isArray(claim.constructs) && claim.constructs.includes("recurrence")) || level === "recurring_within_context";
+    const isRecurrence = (Array.isArray(claim.constructs) && claim.constructs.includes("distinct_event_recurrence")) || level === "recurring_within_context";
     if (kind === "supported_interpretation" && isRecurrence) {
       const actualOccurrences = new Set(evidenceRows.filter((row) => row.basis !== "reported_typicality").map((row) => row.occurrence_id));
       if (actualOccurrences.size < 2 || [...actualOccurrences].some((id) => episodes.get(String(id))?.basis !== "actual_recalled")) {

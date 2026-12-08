@@ -311,7 +311,8 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
             : stage === 'annotation' ? sourceAnnotationAuthoringSchema(pwrp71.source.schemas.reportFormulation as JsonObject, pwrp71.packet, options.reportType, data.anchors as any, acceptedLayers)
             : sourceReviewAuthoringSchema(options.reportType);
           const response = await call(config.pinnedTier, phase, {
-            system: sourceStagePrompt(pwrp71.source, options.reportType, stage), schema,
+            system: sourceStagePrompt(pwrp71.source, options.reportType,
+              stage === 'manuscript' && 'repair' in data ? 'manuscript_repair' : stage), schema,
             schemaName: `patternwork_${options.reportType.toLowerCase()}_pwrp71_${stage}_2`,
             prompt: buildGenerationPrompt(options.reportType, data, 'v7.1'), assessmentData: data,
           });

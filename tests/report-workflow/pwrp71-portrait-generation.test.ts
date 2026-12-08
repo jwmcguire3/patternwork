@@ -10,6 +10,7 @@ import { sourceWorkflowFixture, sourceTransport, sourceStageOutput, sourceGenera
   acceptedSourceReview, requestData, type Row } from "./helpers/v105-source-fixtures.ts";
 
 const schemas = (type: string) => ["manuscript", "annotation", "source_review"].map(stage => `patternwork_${type.toLowerCase()}_pwrp71_${stage}_2`);
+const mapRepairAuthority = "The source record remains the factual authority. The repair brief is a reviewer's assessment, not additional evidence. Resolve its supported concerns against the source without adopting unsupported premises in its wording. Preserve grounded ordinary interpretations and unaffected richness.";
 function revision(value: Awaited<ReturnType<typeof sourceWorkflowFixture>>, owner: "manuscript" | "annotation", changes: Row = {}): JsonObject {
   return { ...acceptedSourceReview(), verdict: "revise", revision_target: owner,
     issues: [{ id: "issue-1", category: owner === "annotation" ? "annotation" : "fidelity", owner,
@@ -97,6 +98,7 @@ test("manuscript repair gets a reader brief and triggers fresh annotation and re
       authors++;
       if (authors === 2) {
         const data = requestData(request);
+        assert.equal(request.system, `${sourceStagePrompt(value.reportSource, "MAP", "manuscript")}\n\n${mapRepairAuthority}`);
         assert.equal(data.previous_manuscript, value.manuscript);
         assert.equal(data.repair.problems[0].passages[0], (value.packet.observations as Row[])[0].text);
         assert.ok(data.repair.problems[0].answer_excerpts.length);
@@ -113,6 +115,37 @@ test("manuscript repair gets a reader brief and triggers fresh annotation and re
   assert.equal(events.filter(event => event.type === "source_annotation_saved").length, 2);
   assert.equal(events.filter(event => event.type === "review_receipt").length, 2);
   if (result.ok) assert.equal((result.value.artifact as Row).draft.manuscript, repaired);
+});
+
+test("MAP repair authority follows the repair brief through format correction without entering initial or other-lens writing", async () => {
+  for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
+    const value = await sourceWorkflowFixture(type);
+    const repaired = value.manuscript.replace("The selected response", "The response in its setting");
+    const authors: OpenRouterGenerationRequest[] = [];
+    let reviews = 0;
+    const result = await generateCanonicalReport(sourceGenerationOptions(value, sourceTransport(request => {
+      if (request.schemaName.endsWith("_manuscript_2")) {
+        authors.push(request);
+        const manuscript = authors.length <= 2 ? value.manuscript : repaired;
+        return authors.length % 2 === 1 ? { manuscript, extra: "invalid wrapper" } : { manuscript };
+      }
+      if (request.schemaName.endsWith("_source_review_2")) return ++reviews === 1
+        ? revision(value, "manuscript", type === "SYNTHESIS" ? { layer_references: [] } : {}) : acceptedSourceReview();
+      return sourceStageOutput(value, request);
+    })));
+    assert.equal(result.ok, true, result.ok ? undefined : `${type}: ${JSON.stringify(result.failure)}`);
+    assert.equal(authors.length, 4);
+    const initial = sourceStagePrompt(value.reportSource, type, "manuscript");
+    const repair = type === "MAP" ? `${initial}\n\n${mapRepairAuthority}` : initial;
+    assert.deepEqual(authors.map(request => request.system), [initial, initial, repair, repair]);
+    assert.equal(sourceStagePrompt(value.reportSource, type, "manuscript_repair"), repair);
+    assert.equal("repair" in requestData(authors[0]), false);
+    assert.equal("repair" in requestData(authors[1]), false);
+    assert.deepEqual(requestData(authors[3]).repair, requestData(authors[2]).repair);
+    assert.ok(requestData(authors[3]).format_correction);
+    for (const request of authors) assert.deepEqual(requestData(request).source_record, requestData(authors[0]).source_record);
+    if (result.ok) assert.equal((result.value.artifact as Row).draft.manuscript, repaired);
+  }
 });
 
 test("annotation repair keeps the manuscript and requires a fresh full-source review", async () => {
@@ -214,7 +247,12 @@ test("non-IFS annotation cannot manufacture an IFS cast", async () => {
     reviews++; return acceptedSourceReview();
   })));
   assert.equal(result.ok, false);
-  if (!result.ok) assert.ok(result.failure.issues.some(issue => issue.code === "lens_conflation"), JSON.stringify(result.failure));
+  if (!result.ok) {
+    assert.equal(result.failure.code, "annotation_validation_failed");
+    for (const field of ["entity_kind", "role"]) {
+      assert.ok(result.failure.issues.some(issue => issue.code === "annotation_schema" && issue.path.endsWith(`/${field}`)), JSON.stringify(result.failure));
+    }
+  }
   assert.equal(annotations, 2);
   assert.equal(reviews, 0);
 });

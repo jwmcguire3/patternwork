@@ -8,7 +8,7 @@ import { PWQE51_RELEASE_IDENTITY } from "../../question-engine/pwqe51-source.ts"
 
 export const PWRP71_SOURCE_DIRECTORY = "reporting" as const;
 export const PWRP71_RELEASE_MANIFEST_PATH = `${PWRP71_SOURCE_DIRECTORY}/contracts/report_release_manifest.json` as const;
-export const PWRP71_RELEASE_MANIFEST_SHA256 = "4e0a66d8f8693db8d03efdf2a908ba7deaf0397fd404b3cef7749754e793d74b" as const;
+export const PWRP71_RELEASE_MANIFEST_SHA256 = "adfb31980a6e209b2e37534bededd6f1f5f6fbb10da56eaaf04be7ee77c5e4d3" as const;
 
 export const PWRP71_PROMPT_FILES = {
   shared: "prompts/00_SHARED_REPORT_PROMPT_v7.md",
