@@ -184,9 +184,6 @@ class ReportContract:
             stack.add(cid)
             for dep in claims[cid]['depends_on_claim_ids']:
                 visit(dep)
-                if claims[cid]['kind'] in {'reported','supported_interpretation'}:
-                    require(claims[dep]['kind'] in {'reported','supported_interpretation'},
-                            'An open premise cannot support a settled claim.')
                 require(set(claims[dep]['evidence_ids']) <= set(claims[cid]['evidence_ids']),
                         'Derived claims must retain premise leaf evidence.')
                 require(set(claims[dep]['counterevidence_ids']) <= set(claims[cid]['counterevidence_ids']),

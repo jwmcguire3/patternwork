@@ -1,5 +1,6 @@
 """Offline reference source/composition regression; no provider or customer data."""
 import json
+import copy
 import hashlib
 from pathlib import Path
 import shutil
@@ -13,6 +14,52 @@ from patternwork_reports import ReportContract, ReportValidationError  # noqa: E
 
 
 class ReferenceSourceTests(unittest.TestCase):
+    def uncertainty_fixture(self, kind):
+        contract, packet, draft = self.recurrence_fixture(
+            'C01', ['EP0009'], construct='description')
+        premise = draft['claims'][0]
+        premise.update(kind=kind, text='The outcome of the response is not established.',
+                       remaining_uncertainty=['The outcome remains unknown.'])
+        comparison = copy.deepcopy(premise)
+        comparison.update(id='C2', kind='supported_interpretation',
+                          text='A response and its established outcome are different.',
+                          depends_on_claim_ids=['C1'], remaining_uncertainty=[])
+        draft['claims'].append(comparison)
+        text = premise['text'] + ' ' + comparison['text']
+        draft['sections'][0].update(text=text, claim_ids=['C1', 'C2'])
+        draft['manuscript'] = '# A comparison\n\n' + text
+        return contract, packet, draft
+
+    def test_both_open_kinds_can_remain_premises_without_promotion_or_edge_deletion(self):
+        for kind in ['open_question', 'not_assessed']:
+            with self.subTest(kind=kind):
+                contract, packet, draft = self.uncertainty_fixture(kind)
+                before = copy.deepcopy(draft)
+                contract.validate_draft(draft, packet)
+                self.assertEqual(draft, before)
+
+    def test_open_dependencies_still_require_references_cycles_and_leaf_closure(self):
+        for mutation, error in [
+            ('reference', 'Dangling claim dependency'),
+            ('cycle', 'Cyclic claim dependencies'),
+            ('evidence', 'retain premise leaf evidence'),
+            ('counterevidence', 'retain premise counterevidence'),
+        ]:
+            with self.subTest(mutation=mutation):
+                contract, packet, draft = self.uncertainty_fixture('not_assessed')
+                premise, comparison = draft['claims']
+                if mutation == 'reference':
+                    comparison['depends_on_claim_ids'] = ['missing']
+                elif mutation == 'cycle':
+                    premise['depends_on_claim_ids'] = ['C2']
+                elif mutation == 'evidence':
+                    self.assertGreater(len(comparison['evidence_ids']), 1)
+                    comparison['evidence_ids'] = comparison['evidence_ids'][:-1]
+                else:
+                    premise['counterevidence_ids'] = premise['evidence_ids'][:1]
+                with self.assertRaisesRegex(ReportValidationError, error):
+                    contract.validate_draft(draft, packet)
+
     def recurrence_fixture(self, candidate, occurrence_ids, *,
                            construct='distinct_event_recurrence', level='occurrence'):
         contract = ReportContract()

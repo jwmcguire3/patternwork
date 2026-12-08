@@ -1,7 +1,7 @@
 {
   "report_release": "PWRP-7.1.0-candidate.1",
   "kind": "content_binding_not_approval",
-  "content_binding": "0135841b37cca08e9e3bc0dc317e991d81329ef50aaa194bc34d58b137b7ce1a",
+  "content_binding": "df772dc3f8766a2a81247a7afda3cf099d53aacc94706571279171ed928fa9e1",
   "files": {
     "contracts/ADDED_CHANNELS.md": "181010878a5955f3912498054e3520a9c192ebc72014d0277c978851d2dbfbde",
     "contracts/CONSTRUCT_GUIDE.md": "9261618dbb8a1fa4390e198fd18965c98728cf8ac7fb56228b49adf601308632",
@@ -9,7 +9,7 @@
     "contracts/EVIDENCE_PACKET_INTERFACE.md": "15a5c415d3e2f991dcf4ab5bb8d7ee4162b034aee898576c3459d1d184878c8f",
     "contracts/report_policy.json": "a9e23531b868df3bce81ef3fefbc1217d99381bf790449f0730409ea2b88b5d2",
     "implementation/patternwork_reports/__init__.py": "2507d2d17c55c393c902d1ddc5a0a63adcc8162b7623a1fe5447b82f89e7ea8e",
-    "implementation/patternwork_reports/pipeline.py": "e3e1caf219b8294be83a5fbffcd2408ce36c6ca78aeb4c3a4077eb7e88bfa8db",
+    "implementation/patternwork_reports/pipeline.py": "7109a6c8a21c2695ad220787aed67c70e404d3ad2c5f063c63fbe6d1aaf1b3a0",
     "implementation/report_cli.py": "46d9152ee3b7cbd90508f285ca9b3a7994f43ff28749b4552fd306dce0465fca",
     "prompts/00_SHARED_REPORT_PROMPT_v7.md": "ea7d522753b5195b9da07c72bd10d59c876111359ecbeb3ff9c92072d3da59d6",
     "prompts/01_MAPPING_REPORT_PROMPT.md": "aacdeb8a100439190ce5f6dbea4362f8cb614b95cacdfff037ab81373bc1f642",

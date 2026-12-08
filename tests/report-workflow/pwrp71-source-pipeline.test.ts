@@ -82,6 +82,28 @@ test("source-first IFS accepts in three calls with exact prose and private annot
   assert.deepEqual(saved, ["annotation:attempt-2", "accept:attempt-3"]);
 });
 
+test("structural admission of an open premise cannot bypass a rejecting semantic review", async () => {
+  const unsupported = original.replace("You called this the Pause.", "You paused to hide your shame from others.");
+  const stillUnsupported = unsupported.replace("hide your shame", "conceal your shame");
+  const open = {...annotation.claims[0], kind:"open_question", text:"Why the person paused is unknown.",
+    support_basis:["model_formulation"], remaining_uncertainty:["No motive was reported."]};
+  const assertion = {...annotation.claims[0],id:"claim-2",kind:"supported_interpretation",text:"The pause concealed shame.",
+    direct_evidence_ids:[],depends_on_claim_ids:["claim-1"],support_basis:["model_formulation"]};
+  const authored = {...annotation,claims:[open,assertion],name_registry:[],
+    passage_links:[{anchor_id:"paragraph-1",claim_ids:["claim-2"]}]};
+  const rejection={...reviseManuscript,issues:[{...problem,problem:"The source reports a pause without a shame motive.",
+    reader_impact:"The invented motive turns unknown experience into an explanation about concealment.",
+    requested_change:"Remove the unsupported shame motive."}]};
+  const {result,calls,saved,diagnostics}=await execute([
+    {manuscript:unsupported},authored,rejection,{manuscript:stillUnsupported},authored,rejection,
+  ],{semanticRevisionLimit:1});
+  assert.deepEqual(calls.map(call=>call.stage),["manuscript","annotation","source_review","manuscript","annotation","source_review"]);
+  assert.deepEqual(diagnostics,Array.from({length:6},()=>[]),"every stage validates and the graph reaches semantic review routing");
+  assert.deepEqual(saved,["annotation:attempt-2","revise:attempt-3","annotation:attempt-5","revise:attempt-6"]);
+  assert.equal(result.ok,false);
+  if(!result.ok)assert.equal(result.code,"semantic_repair_limit");
+});
+
 test("annotation-only repair preserves exact prose and requires fresh source review", async () => {
   const fixed = { ...annotation, claims: [{ ...annotation.claims[0], rationale: "The label comes from the manuscript." }] };
   const { result, calls, saved } = await execute([{ manuscript: original }, annotation, reviseAnnotation, fixed, accepted]);

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 export interface ValidationIssue { code: string; path: string; message: string }
-export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-4-distinct-event-recurrence";
+export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-5-uncertainty-premises";
 export type AcceptedClaimGraphLayers = Readonly<Record<string, Record<string, unknown>>>;
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -139,9 +139,6 @@ export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet:
       visit(dependency);
       const premise = claims.get(dependency);
       if (!premise) continue;
-      if (["reported", "supported_interpretation"].includes(String(claim.kind)) && !["reported", "supported_interpretation"].includes(String(premise.kind))) {
-        issues.push(issue("open_premise", `$.claims.${id}.depends_on_claim_ids`, "An open premise cannot support a settled claim."));
-      }
       for (const field of ["evidence_ids", "counterevidence_ids"] as const) {
         const premiseIds = Array.isArray(premise[field]) ? premise[field] as unknown[] : [];
         const derivedIds = new Set(Array.isArray(claim[field]) ? claim[field] as unknown[] : []);
