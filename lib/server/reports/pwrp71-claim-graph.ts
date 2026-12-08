@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 export interface ValidationIssue { code: string; path: string; message: string }
-export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-formulation-2-total-diagnostics";
+export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-3-inherited-label-scope";
+export type AcceptedClaimGraphLayers = Readonly<Record<string, Record<string, unknown>>>;
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
@@ -34,7 +35,27 @@ function index(rowsValue: readonly Record<string, unknown>[], key: string, label
   return output;
 }
 
-export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet: Record<string, unknown>, issues: ValidationIssue[], requireReaderCoverage = false): void {
+/** A qualified spelling is insufficient: the entity must match the supplied accepted row exactly. */
+function inheritedEntityOrigin(name: Record<string, unknown>, layers: AcceptedClaimGraphLayers): string | undefined {
+  for (const layer of ["IFS", "PV", "ATT"]) {
+    const draft = record(layers[layer]);
+    if (draft?.report_type !== layer) continue;
+    for (const parent of rows(draft.name_registry)) {
+      if (typeof parent.name_id !== "string" || !parent.name_id || parent.author_generated !== true) continue;
+      if (name.name_id === JSON.stringify([layer, parent.name_id])
+        && ["name", "entity_kind", "role"].every(field => name[field] === parent[field])) return layer;
+    }
+  }
+  return undefined;
+}
+
+/** This is provenance eligibility, never a judgment that repeated labels are clear in the prose. */
+function distinctInheritedOrigins(names: readonly Record<string, unknown>[], layers: AcceptedClaimGraphLayers): boolean {
+  const origins = names.map(name => inheritedEntityOrigin(name, layers));
+  return origins.every(origin => origin !== undefined) && new Set(origins).size === names.length;
+}
+
+export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet: Record<string, unknown>, issues: ValidationIssue[], requireReaderCoverage = false, acceptedLayers: AcceptedClaimGraphLayers = {}): void {
   const observations = index(rows(packet.observations), "id", "observation", issues, "$.packet.observations");
   const episodes = index(rows(packet.episodes), "id", "occurrence", issues, "$.packet.episodes");
   index(rows(packet.steps), "id", "step", issues, "$.packet.steps");
@@ -218,14 +239,19 @@ export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet:
   for (const id of claims.keys()) if (requireReaderCoverage && !represented.has(id)) issues.push(issue("unrepresented_claim", `$.claims.${id}`, "Every claim must be represented by title or section claim references."));
 
   const nameRows = rows(draft.name_registry);
-  const nameLabels = new Map<string, string>();
+  const nameLabels = new Map<string, Record<string, unknown>[]>();
   for (const [i, name] of nameRows.entries()) {
     const id = String(name.name_id);
     const label = String(name.name).trim();
     if (!label || label.toLocaleLowerCase("en-US") === "self") issues.push(issue("name_registry", `$.name_registry[${i}].name`, "Self is represented through claims, not a name-registry entity."));
-    const priorId = nameLabels.get(label.toLocaleLowerCase("en-US"));
-    if (priorId && priorId !== id) issues.push(issue("name_label_conflict", `$.name_registry[${i}].name`, "The same label cannot identify multiple entities."));
-    nameLabels.set(label.toLocaleLowerCase("en-US"), id);
+    const key = label.toLocaleLowerCase("en-US");
+    const previous = nameLabels.get(key) ?? [];
+    const group = [...previous, name];
+    if (previous.some(prior => prior.name_id !== id)
+      && !(draft.report_type === "SYNTHESIS" && distinctInheritedOrigins(group, acceptedLayers))) {
+      issues.push(issue("name_label_conflict", `$.name_registry[${i}].name`, "A repeated label requires exact inherited entities from distinct accepted layers in Synthesis."));
+    }
+    nameLabels.set(key, group);
     const support = Array.isArray(name.supporting_claim_ids) ? name.supporting_claim_ids : [];
     for (const [j, claimId] of support.entries()) if (typeof claimId !== "string" || !claims.has(claimId)) issues.push(issue("name_claim", `$.name_registry[${i}].supporting_claim_ids[${j}]`, "Name support claim does not resolve."));
     if (name.author_generated !== true) issues.push(issue("name_origin", `$.name_registry[${i}].author_generated`, "This questionnaire does not collect respondent-authored names."));

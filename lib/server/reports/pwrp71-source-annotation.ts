@@ -332,7 +332,7 @@ export function compileSourceAnnotation(input: {
       relationships: graph.relationships,
       reflection_questions: [],
     },
-    reportType, snapshotId: draftBinding.snapshot_id, packet, source,
+    reportType, snapshotId: draftBinding.snapshot_id, packet, source, acceptedLayers,
   });
   if (!result.ok) return result;
   const { digests, ...base } = result.value;

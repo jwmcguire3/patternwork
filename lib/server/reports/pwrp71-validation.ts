@@ -1,4 +1,4 @@
-import { validatePwrp71ClaimGraph } from "./pwrp71-claim-graph.ts";
+import { validatePwrp71ClaimGraph, type AcceptedClaimGraphLayers } from "./pwrp71-claim-graph.ts";
 import { renderPwrp71Markdown } from "./pwrp71-render.ts";
 import { assertNoRespondentClassification } from "./content-boundary.ts";
 import { createHash } from "node:crypto";
@@ -128,8 +128,13 @@ export function validatePwrp71ReportDraft(input: {
   readonly snapshotId: string;
   readonly packet: JsonObject;
   readonly source: Pwrp71SourcePackage;
+  /** Trusted current accepted drafts; low-level validation does not establish their acceptance. */
+  readonly acceptedLayers?: AcceptedClaimGraphLayers;
 }): ValidationResult<Pwrp71ReportArtifact> {
   const issues: ValidationIssue[] = [];
+  if (input.reportType !== "SYNTHESIS" && Object.keys(input.acceptedLayers ?? {}).length) {
+    issues.push(issue("accepted_layers_scope", "$.accepted_layers", "Only Synthesis may consume accepted layer interpretations."));
+  }
   try { assertNoRespondentClassification(input.value); }
   catch { return { ok: false, issues: [issue("respondent_classification", "$.draft", "Draft contains retired respondent classification.")] }; }
   const reportSource = input.source;
@@ -154,7 +159,7 @@ export function validatePwrp71ReportDraft(input: {
     || draft.snapshot_id !== input.snapshotId || draft.evidence_sha256 !== packet.content_sha256 || draft.report_type !== input.reportType) {
     issues.push(issue("draft_binding", "$", "Draft release, report type, packet, evidence, or snapshot does not match its prepared source."));
   }
-  validatePwrp71ClaimGraph(draft, packet, issues);
+  validatePwrp71ClaimGraph(draft, packet, issues, false, input.acceptedLayers);
   validateReaderTextDoesNotExposeOccurrenceIds(draft, packet, issues);
   validateManuscriptDoesNotExposeSourceIds(draft, packet, issues);
   if (issues.length) return { ok: false, issues };
