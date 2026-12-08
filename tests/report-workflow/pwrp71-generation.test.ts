@@ -66,7 +66,7 @@ test("article repair regenerates annotation and review and invalidates the previ
   const result = await generateCanonicalReport(sourceOptions(value, sourceProvider(value, (request): JsonObject | undefined => {
     if (request.schemaName.includes("_manuscript_")) return {manuscript: ++manuscripts === 1 ? manuscript : manuscript.replace("the response", "this response")};
     if (request.schemaName.includes("_source_review_") && ++reviews === 1) return {...sourceAcceptance, verdict: "revise", revision_target: "manuscript",
-      issues: [{id:"issue-1",category:"prose",owner:"manuscript",anchor_ids:["paragraph-1"],evidence_ids:[],problem:"A local wording issue.",reader_impact:"The reference is difficult to follow.",requested_change:"Clarify the response reference."}],
+      issues: [{id:"issue-1",disposition:"blocking",category:"prose",owner:"manuscript",anchor_ids:["paragraph-1"],evidence_ids:[],problem:"A local wording issue.",reader_impact:"The reference is difficult to follow.",requested_change:"Clarify the response reference."}],
       quality_assessment:{source_fidelity:"adequate",richness:"adequate",prose:"revise"}};
   }, request => {requests.push(request);}), {onPwrp71Event: event => {if(event.type === "review_receipt") receipts.push(event.receipt);}}));
   assert.equal(result.ok, true, JSON.stringify(result));

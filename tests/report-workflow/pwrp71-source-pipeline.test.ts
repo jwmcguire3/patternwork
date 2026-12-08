@@ -16,7 +16,7 @@ const annotation = {
   name_registry: [label], relationships: [], exile_assessments: [], passage_links: [{ anchor_id: "paragraph-1", claim_ids: ["claim-1"] }],
 };
 const accepted = { verdict: "accept", revision_target: "none", issues: [], summary: "Ready.", quality_assessment: { source_fidelity: "adequate", richness: "adequate", prose: "adequate" } };
-const problem = { id: "issue-1", category: "fidelity", owner: "manuscript", anchor_ids: ["paragraph-1"], evidence_ids: ["obs-1"],
+const problem = { id: "issue-1", disposition: "blocking", category: "fidelity", owner: "manuscript", anchor_ids: ["paragraph-1"], evidence_ids: ["obs-1"],
   problem: "The wording attributes the label to the person.", reader_impact: "It changes who coined the label.", requested_change: "Present it as a portrait label." };
 const reviseManuscript = { ...accepted, verdict: "revise", revision_target: "manuscript", issues: [problem], quality_assessment: { ...accepted.quality_assessment, source_fidelity: "revise" } };
 const reviseAnnotation = { ...accepted, verdict: "revise", revision_target: "annotation", issues: [{ ...problem, category: "annotation", owner: "annotation",
@@ -92,6 +92,30 @@ test("annotation-only repair preserves exact prose and requires fresh source rev
   assert.equal(calls[4].data.manuscript, original);
   assert.equal(result.artifact.draft.manuscript, original);
   assert.deepEqual(saved, ["annotation:attempt-2", "revise:attempt-3", "annotation:attempt-4", "accept:attempt-5"]);
+});
+
+test("an existing manuscript repair carries precision notes but counts only blockers", async () => {
+  const note={...problem,id:"precision-1",disposition:"precision_note",problem:"A local reference narrows the reported alternative.",
+    reader_impact:"The specific description is narrower while the supported distinction remains intact.",requested_change:"Retain both alternatives."};
+  const mixed={...reviseManuscript,issues:[note,problem]};
+  const {result,calls,repairs}=await execute([{manuscript:original},annotation,mixed,{manuscript:revised},annotation,accepted]);
+  assert.equal(result.ok,true,JSON.stringify(result));
+  assert.deepEqual(repairs,[{id:"attempt-3",target:"manuscript",count:1}]);
+  const brief=(calls[3].data.repair as JsonObject).problems as JsonObject[];
+  assert.deepEqual(brief.map(row=>row.requested_change),[note.requested_change,problem.requested_change]);
+  assert.ok(brief.every(row=>row.disposition===undefined),"private disposition bookkeeping does not enter the author handoff");
+});
+
+test("a precision note does not steal an annotation repair or leak into its instructions",async()=>{
+  const note={...problem,id:"precision-1",disposition:"precision_note"};
+  const mixed={...reviseAnnotation,issues:[note,...reviseAnnotation.issues]};
+  const fixed={...annotation,claims:[{...annotation.claims[0],rationale:"The label comes from the manuscript."}]};
+  const {result,calls,repairs}=await execute([{manuscript:original},annotation,mixed,fixed,{...accepted,issues:[note]}]);
+  assert.equal(result.ok,true,JSON.stringify(result));
+  assert.deepEqual(repairs,[{id:"attempt-3",target:"annotation",count:1}]);
+  assert.deepEqual((calls[3].data.repair as JsonObject).issues,reviseAnnotation.issues);
+  assert.deepEqual(calls.map(call=>call.stage),["manuscript","annotation","source_review","annotation","source_review"]);
+  if(result.ok)assert.deepEqual(result.receipt.review.issues,[note]);
 });
 
 test("manuscript repair receives a reader brief then produces fresh annotation and review", async () => {

@@ -13,7 +13,7 @@ const schemas = (type: string) => ["manuscript", "annotation", "source_review"].
 const mapRepairAuthority = "The source record remains the factual authority. The repair brief is a reviewer's assessment, not additional evidence. Resolve its supported concerns against the source without adopting unsupported premises in its wording. Preserve grounded ordinary interpretations and unaffected richness.";
 function revision(value: Awaited<ReturnType<typeof sourceWorkflowFixture>>, owner: "manuscript" | "annotation", changes: Row = {}): JsonObject {
   return { ...acceptedSourceReview(), verdict: "revise", revision_target: owner,
-    issues: [{ id: "issue-1", category: owner === "annotation" ? "annotation" : "fidelity", owner,
+    issues: [{ id: "issue-1", disposition: "blocking", category: owner === "annotation" ? "annotation" : "fidelity", owner,
       anchor_ids: ["paragraph-1"], evidence_ids: [value.observationId],
       problem: "The fixture does not distinguish a reported response from its possible effect.",
       reader_impact: "A possible benefit could be read as an established outcome.",

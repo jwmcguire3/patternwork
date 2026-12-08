@@ -68,9 +68,14 @@ function stripInlineMarkdown(value: string): string {
     .trim();
 }
 
+function isThematicBreak(line: string): boolean {
+  return /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/u.test(line);
+}
+
 export function markdownToPlainText(markdown: string): string {
   return normalizeLf(markdown)
     .split("\n")
+    .filter((line) => !isThematicBreak(line))
     .map((line) => stripInlineMarkdown(line.replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/u, "")))
     .filter(Boolean)
     .join("\n");
@@ -127,8 +132,30 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
     for (const [lineIndex, rawLine] of markdownLines.entries()) {
       const line = rawLine.trimEnd();
       if (!line.trim()) {
-        ensureSpace(8);
-        doc.moveDown(0.35);
+        // Paragraph spacing never creates a page; the next content block owns its break.
+        if (lineIndex === 0 || !markdownLines[lineIndex - 1].trim()
+          || !markdownLines.slice(lineIndex + 1).some((following) => following.trim())) continue;
+        const gap = doc.currentLineHeight(true) * 0.35;
+        if (doc.y + gap <= CONTENT_BOTTOM) doc.moveDown(0.35);
+        notePosition();
+        continue;
+      }
+      if (isThematicBreak(line)) {
+        let nextLine = lineIndex + 1;
+        while (nextLine < markdownLines.length && !markdownLines[nextLine].trim()) nextLine += 1;
+        doc.font("Helvetica").fontSize(10.5);
+        const following = markdownLines[nextLine];
+        const followingHeight = following === undefined ? 0 : Math.max(24, Math.min(
+          doc.heightOfString(stripInlineMarkdown(following), { width: PAGE_WIDTH - MARGIN * 2, lineGap: 3 }),
+          (doc.currentLineHeight(true) + 3) * 2,
+        ));
+        const blankGap = following === undefined ? 0 : doc.currentLineHeight(true) * 0.35;
+        ensureSpace(12 + blankGap + followingHeight);
+        doc.save().strokeColor("#cbd5e1").lineWidth(0.6)
+          .moveTo(MARGIN, doc.y + 4).lineTo(PAGE_WIDTH - MARGIN, doc.y + 4).stroke().restore();
+        doc.x = MARGIN;
+        doc.y += 12;
+        renderedLineCount += 1;
         notePosition();
         continue;
       }

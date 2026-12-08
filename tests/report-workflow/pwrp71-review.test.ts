@@ -45,7 +45,7 @@ test("rejects a review after manuscript or annotation repair changes its exact b
 test("rejects mismatched source, packet, and forged reviewer references", async () => {
   const input = await acceptedInputs();
   const forged = structuredClone(input.review);
-  forged.issues = [{ id: "issue-1", category: "fidelity", owner: "manuscript", anchor_ids: ["not-an-anchor"], evidence_ids: ["not-observation"],
+  forged.issues = [{ id: "issue-1", disposition: "blocking", category: "fidelity", owner: "manuscript", anchor_ids: ["not-an-anchor"], evidence_ids: ["not-observation"],
     problem: "The reported response has changed.", reader_impact: "The reader receives an unsupported account.", requested_change: "Restore the reported response." }];
   forged.verdict = "revise";
   forged.revision_target = "manuscript";

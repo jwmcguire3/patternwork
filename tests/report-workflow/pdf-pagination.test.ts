@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderMarkdownPdf } from "../../lib/server/pdf/renderer.ts";
+import { markdownToPlainText, renderMarkdownPdf } from "../../lib/server/pdf/renderer.ts";
 
 interface TextRun {text:string;font:string;size:number;x:number;baselineFromTop:number;color:readonly number[]}
 /** Bounded inspection of this renderer's uncompressed PDFKit output, not a general PDF reader.
@@ -109,5 +109,42 @@ test("a boundary heading stays with the opening lines of its following paragraph
  for(const [index,page]of pages.entries()){
   assert.ok(page.some(run=>run.size>8),"keeping a heading must not append an otherwise blank page");
   assert.equal(page.filter(run=>run.text===`${index+1} / ${pages.length}`).length,1);
+ }
+});
+
+test("Markdown thematic breaks render as rules without literal marker text",async()=>{
+ const markdown="Opening words.\n\n---\n\nMiddle words.\n\n* * *\n\nLater words.\n\n___\n\nClosing words.\n\n--- ordinary text remains";
+ const rendered=await renderMarkdownPdf(markdown,"Thematic breaks");
+ const runs=inspectPdf(rendered.bytes).flat();
+ for(const words of ["Opening words.","Middle words.","Later words.","Closing words.","--- ordinary text remains"])
+  assert.ok(runs.some(run=>run.text===words),`preserve ${words}`);
+ assert.ok(!runs.some(run=>/^(?:---|\* \* \*|___)$/u.test(run.text)),"separators are graphic marks, not reader text");
+ assert.equal(markdownToPlainText(markdown),"Opening words.\nMiddle words.\nLater words.\nClosing words.\n--- ordinary text remains");
+ const strokes=rendered.bytes.toString("latin1").match(/^58 [\d.]+ m\n554 [\d.]+ l\nS$/gmu)??[];
+ assert.equal(strokes.length,3,"each thematic break must produce a visible horizontal rule");
+});
+
+test("leading, repeated and trailing blank lines never create empty report pages",async()=>{
+ const compact=await renderMarkdownPdf("First paragraph.\n\nLast paragraph.","Blank-line spacing");
+ const padded=await renderMarkdownPdf(`${"\n".repeat(500)}First paragraph.\n${"\n".repeat(500)}Last paragraph.${"\n".repeat(500)}`,"Blank-line spacing");
+ assert.equal(padded.layout.pageCount,compact.layout.pageCount);
+ assert.deepEqual(inspectPdf(padded.bytes),inspectPdf(compact.bytes),"blank padding must not change visible text or geometry");
+});
+
+test("a product-frame separator stays on the page with its following notice",async()=>{
+ for(let lineCount=34;lineCount<=44;lineCount++){
+  const filler=Array.from({length:lineCount},(_,index)=>`Body line ${index+1}.`).join("\n");
+  const rendered=await renderMarkdownPdf(`${filler}\n\n---\n\n*Working interpretation for self-reflection.*`,"Frame boundary");
+  const pages=inspectPdf(rendered.bytes);
+  const source=rendered.bytes.toString("latin1");
+  const objects=new Map(Array.from(source.matchAll(/^(\d+) 0 obj\r?\n([\s\S]*?)\r?\nendobj/gmu),match=>[Number(match[1]),match[2]]));
+  const tree=[...objects.values()].find(body=>/\/Type \/Pages\b/u.test(body))!;
+  const kids=Array.from(tree.match(/\/Kids \[([^\]]*)\]/u)![1].matchAll(/(\d+) 0 R/gu),match=>Number(match[1]));
+  const rulePages=kids.flatMap((id,index)=>{
+   const contentId=objects.get(id)!.match(/\/Contents (\d+) 0 R/u)![1];
+   return /^58 [\d.]+ m\n554 [\d.]+ l\nS$/mu.test(objects.get(Number(contentId))!)?[index]:[];
+  });
+  const noticePage=pages.findIndex(page=>page.some(run=>run.text==="Working interpretation for self-reflection."));
+  assert.deepEqual(rulePages,[noticePage],`separator must not be stranded at line count ${lineCount}`);
  }
 });

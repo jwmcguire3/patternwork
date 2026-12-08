@@ -173,7 +173,7 @@ test("reader ambiguity in inherited repeated labels can still trigger the bounde
     if(request.schemaName.includes("_manuscript_")) return {manuscript:++authors===1?unclear:clear};
     if(request.schemaName.includes("_annotation_")) return base;
     if(request.schemaName.includes("_source_review_")&&++reviews===1) return {...sourceAcceptance,verdict:"revise",revision_target:"manuscript",
-      quality_assessment:{source_fidelity:"adequate",richness:"adequate",prose:"revise"},issues:[{id:"label-context",category:"prose",owner:"manuscript",anchor_ids:["paragraph-1"],evidence_ids:[],layer_references:[],
+      quality_assessment:{source_fidelity:"adequate",richness:"adequate",prose:"revise"},issues:[{id:"label-context",disposition:"blocking",category:"prose",owner:"manuscript",anchor_ids:["paragraph-1"],evidence_ids:[],layer_references:[],
         problem:"The two uses of Pause are not distinguished here.",reader_impact:"The reader cannot tell which distinct pattern the sentence describes.",requested_change:"Clarify the two meanings in this passage."}]};
   },request => {requests.push(request);} )));
   assert.equal(result.ok,true,JSON.stringify(result)); if(!result.ok) return;
@@ -185,7 +185,7 @@ test("reader ambiguity in inherited repeated labels can still trigger the bounde
 
 test("an unmapped inherited source defect stops Synthesis upstream and survives format correction", async () => {
   const layers = await acceptedSourceLayers(); const value = await sourceFixture("SYNTHESIS", layers); let calls = 0;
-  const issue = {id:"layer-defect",category:"source_invalid",owner:"source",anchor_ids:[],evidence_ids:[value.observationId],
+  const issue = {id:"layer-defect",disposition:"blocking",category:"source_invalid",owner:"source",anchor_ids:[],evidence_ids:[value.observationId],
     problem:"The inherited article makes a consequential unsupported assertion.",reader_impact:"The combined report would inherit a false central explanation.",requested_change:"Resolve this meaning in IFS first.",
     layer_references:[{report_type:"IFS",claim_ids:[]}]};
   const rejected: JsonObject = {...sourceAcceptance,verdict:"invalid_input",revision_target:"source",issues:[issue]};

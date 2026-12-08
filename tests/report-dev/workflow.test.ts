@@ -103,7 +103,7 @@ test("source review requires adequate judgments and located consequential omissi
  const rejectedAcceptance=validate(falseAccept);
  assert.equal(rejectedAcceptance.ok,false);
  if(!rejectedAcceptance.ok)assert.ok(rejectedAcceptance.issues.some(x=>x.code==="review_accept_with_criticism"));
- const omission:JsonObject={id:"omission-1",category:"omission",owner:"manuscript",anchor_ids:[],evidence_ids:[],
+ const omission:JsonObject={id:"omission-1",disposition:"blocking",category:"omission",owner:"manuscript",anchor_ids:[],evidence_ids:[],
   problem:"A reported response is absent.",requested_change:"Represent its supported meaning.",reader_impact:"Its absence removes the distinction between the person's response and its outcome."};
  const missingEvidence=structuralReviewFixture({source:input.reportSource,packet,artifact,verdict:"revise",issues:[omission]});
  const rejectedOmission=validate(missingEvidence);

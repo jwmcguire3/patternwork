@@ -25,7 +25,7 @@
   "activation": "requires_external_provider_qualification_and_authorized_release_approval",
   "runtime_implementation": "shared_runtime_adapter",
   "interpretation_revision": 19,
-  "review_contract": "PWRP-SOURCE-REVIEW-2",
+  "review_contract": "PWRP-SOURCE-REVIEW-3",
   "provider_data_handling": {
     "assessment_content": "permitted_when_respondent_names_account_ids_and_emails_are_omitted",
     "test_assessment_content": "permitted_for_all_report_types_when_respondent_names_account_ids_and_emails_are_omitted",

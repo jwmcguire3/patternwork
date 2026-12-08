@@ -8,7 +8,7 @@ import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 import { acceptedLayerBindings, SOURCE_LAYER_TYPES } from "./pwrp71-source-layers.ts";
 
-export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-2";
+export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-3";
 
 const DIMENSIONS = ["source_fidelity", "richness", "prose"] as const;
 const REVIEW_BINDINGS = ["review_contract", "report_release", "reviewed_draft_sha256", "reviewed_manuscript_sha256", "reviewed_source_annotation_sha256", "reviewed_evidence_sha256", "accepted_layers_sha256"] as const;
@@ -19,6 +19,7 @@ type IssueCategory = "source_invalid" | "fidelity" | "omission" | "richness" | "
 
 interface SourceReviewIssue extends JsonObject {
   readonly id: string;
+  readonly disposition: "blocking" | "precision_note";
   readonly category: IssueCategory;
   readonly owner: IssueOwner;
   readonly anchor_ids: string[];
@@ -52,6 +53,7 @@ export function sourceReviewAuthoringSchema(reportType: ReportType): JsonObject 
       type: "array",
       items: strictObject({
         id: string,
+        disposition: { type: "string", enum: ["blocking", "precision_note"] },
         category: { type: "string", enum: ["source_invalid", "fidelity", "omission", "richness", "prose", "annotation"] },
         owner: { type: "string", enum: ["source", "manuscript", "annotation"] },
         anchor_ids: references,
@@ -152,6 +154,9 @@ function referenceIssues(review: SourceReview, artifact: Pwrp71ReportArtifact, p
     if (row.category === "omission" && row.evidence_ids.length === 0) {
       issues.push(issue("review_omission_evidence", `${path}.evidence_ids`, "Ground a consequential omission in the neglected answers."));
     }
+    if (row.disposition === "precision_note" && row.evidence_ids.length === 0) {
+      issues.push(issue("review_precision_evidence", `${path}.evidence_ids`, "Ground the local factual imprecision in the current source."));
+    }
     if (row.owner === "manuscript" && row.category !== "omission" && row.anchor_ids.length === 0) {
       issues.push(issue("review_passage_required", `${path}.anchor_ids`, "Locate the manuscript problem in a current passage."));
     }
@@ -164,17 +169,20 @@ function referenceIssues(review: SourceReview, artifact: Pwrp71ReportArtifact, p
 
 function verdictIssues(review: SourceReview): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const owners = new Set(review.issues.map(row => row.owner));
+  const owners = new Set(review.issues.filter(row => row.disposition === "blocking").map(row => row.owner));
   const expectedRoute = owners.has("source") ? "source" : owners.has("manuscript") ? "manuscript" : owners.has("annotation") ? "annotation" : "none";
   const expectedVerdict = expectedRoute === "none" ? "accept" : expectedRoute === "source" ? "invalid_input" : "revise";
   if (review.revision_target !== expectedRoute || review.verdict !== expectedVerdict) {
-    issues.push(issue("review_route", "$.revision_target", "The verdict and revision target must match the owners of the substantive issues. Source takes precedence, then manuscript, then annotation."));
+    issues.push(issue("review_route", "$.revision_target", "The verdict and revision target must match the owners of blocking findings. Source takes precedence, then manuscript, then annotation; precision notes alone do not require repair."));
   }
   if (!nonempty(review.summary)) issues.push(issue("review_summary", "$.summary", "Explain the whole-report judgment briefly."));
   if (review.verdict === "accept" && Object.values(review.quality_assessment).includes("revise")) {
     issues.push(issue("review_accept_with_criticism", "$.quality_assessment", "An accepted manuscript needs adequate judgments across the review dimensions."));
   }
   for (const [index, row] of review.issues.entries()) {
+    if (row.disposition === "precision_note" && (row.category !== "fidelity" || row.owner !== "manuscript")) {
+      issues.push(issue("review_precision_scope", `$.issues[${index}].disposition`, "Only a manuscript fidelity finding can be a nonblocking precision note."));
+    }
     const expectedOwner = row.category === "source_invalid" ? "source" : row.category === "annotation" ? "annotation" : "manuscript";
     if (row.owner !== expectedOwner) issues.push(issue("review_owner", `$.issues[${index}].owner`, "Assign the issue to the stage that can resolve it."));
   }
@@ -239,6 +247,9 @@ export function sourceReviewCorrectionIssues(previous: JsonObject, next: JsonObj
     const preserves = (row: JsonObject) => fields.every(field => !nonempty(prior[field]) || row[field] === prior[field]);
     const match = nonempty(prior.id) ? byId.get(prior.id) : nextIssues.find(preserves);
     if (!match || !preserves(match)) issues.push(lostCriticism("$.issues"));
+    if (["blocking", "precision_note"].includes(String(prior.disposition)) && match?.disposition !== prior.disposition) {
+      issues.push(lostCriticism("$.issues.disposition"));
+    }
     const correctedLayers = new Set(rows(match?.layer_references).map(ref => ref.report_type));
     if (match && rows(prior.layer_references).some(ref => !correctedLayers.has(ref.report_type))) {
       issues.push(lostCriticism("$.issues.layer_references"));
@@ -251,9 +262,9 @@ export function sourceReviewCorrectionIssues(previous: JsonObject, next: JsonObj
   }
   const lacksAcceptance = previous.verdict !== "accept"
     || previous.revision_target === "source" || previous.revision_target === "manuscript" || previous.revision_target === "annotation"
-    || (Array.isArray(previous.issues) && previous.issues.length > 0) || Object.values(priorQuality ?? {}).includes("revise");
+    || priorIssues.some(row => row.disposition !== "precision_note") || Object.values(priorQuality ?? {}).includes("revise");
   if (lacksAcceptance && next.verdict === "accept") {
-    issues.push(issue("review_correction_cannot_accept", "$.verdict", "Formatting changes require an existing acceptance judgment free of criticism to accept the unchanged candidate."));
+    issues.push(issue("review_correction_cannot_accept", "$.verdict", "Formatting changes cannot create acceptance without an existing acceptance judgment free of blocking findings."));
   }
   return issues;
 }

@@ -79,9 +79,10 @@ function terminalValidationIssues(issues: readonly ValidationIssue[]): boolean {
 }
 
 function reviewerProblems(receipt: Pwrp71StructuralReviewReceipt): ValidationIssue[] {
-  return (Array.isArray(receipt.review.issues) ? receipt.review.issues : []).map((value, index) => {
+  return (Array.isArray(receipt.review.issues) ? receipt.review.issues : []).flatMap((value, index) => {
     const row = object(value);
-    return { code: String(row?.category ?? "source_review"), path: `$.review.issues[${index}]`, message: String(row?.problem ?? "Source review identified a material issue.") };
+    return row?.disposition === "blocking"
+      ? [{ code: String(row.category), path: `$.review.issues[${index}]`, message: String(row.problem) }] : [];
   });
 }
 
@@ -240,7 +241,8 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     } else {
       const priorAuthored = object(object(annotated.value.source_annotation)?.authored)!;
       annotated = await annotate(manuscript, {
-        repair: { previous_annotation: providerAnnotation(priorAuthored), issues: judged.value.review.issues },
+        repair: { previous_annotation: providerAnnotation(priorAuthored), issues: (judged.value.review.issues as JsonObject[])
+          .filter(row => row.owner === "annotation" && row.disposition === "blocking") },
       }, "semantic_repair");
       if (annotated.ok && digest(object(annotated.value.source_annotation)?.authored) === digest(priorAuthored)) {
         return failure("annotation_unchanged", "The annotation repair returned the same attribution.", problems);
