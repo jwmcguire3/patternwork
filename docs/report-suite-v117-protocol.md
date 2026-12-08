@@ -1,0 +1,13 @@
+# V117 fresh five-report verification
+
+Run one unaided Ellis suite through the current real production pipeline in order: Mapping, IFS, State, Attachment, Synthesis. Use Codex CLI gpt-6.1-sol xhigh, low verbosity, 40 minutes per call, no API monetary cap. Retain the qualified native context and full selected execution controls. Existing ordinary repair limits remain unchanged; no outside edits, target passages, assessment findings, saved manuscript/formulation or replacement draw may enter generation. Synthesis uses only the freshly accepted layers produced in this suite.
+
+The current changes concern review authority and shared PDF pagination. Author commissions are unchanged. This suite can reveal current prose quality and repair preservation; a better first draft cannot be attributed causally to a reviewer or renderer change.
+
+Retain first returned, first valid, revised and delivered manuscripts separately. Assess complete first and final manuscripts against the complete target for transferable craft and original answers for fidelity. Compare naturalness, emotional development, ending, richness and warranted insight within each report's purpose; do not impose IFS part descriptions on other report types. Do not credit unsupported target psychology. A fidelity objection must explain a consequential change in reader understanding. Creative names, grounded comparisons and purposeful recaps remain allowed.
+
+Keep ordinary review outcomes distinct from independent quality judgments. Record unnecessary vetoes, missed precision errors, meaningful omissions and repair-induced losses even when delivery succeeds. Review every delivered PDF for text correspondence, separators, headings and paragraph continuation. A renderer pass does not establish prose success.
+
+Freeze inputs and qualify the adapted runner, actual preparation and terminal results under the existing independent-review protocol. Preserve prior actual request identities and failures; retain V116's partial calibration result. Stop on native boundary failure and preserve the attempted call. An ordinary application rejection may leave other independent report types eligible; Synthesis remains dependent on accepted current-suite layers.
+
+The goal remains active if any report lacks demonstrated target-quality craft, if consequential source distortion survives, if review needlessly damages a sound article, or if a delivery/PDF defect remains. Use concrete results to select the next smallest justified correction, preferring removal or reassignment of an existing requirement over another stage or synonymous prompting.

@@ -267,6 +267,66 @@ test("leading, repeated and trailing blank lines never create empty report pages
  assert.deepEqual(inspectPdf(padded.bytes),inspectPdf(compact.bytes),"blank padding must not change visible text or geometry");
 });
 
+test("a terminal notice shares a page with the complete closing paragraph",async()=>{
+ const closing="The useful distinction is between creating a buffer and getting usable room back. You know something of both: space you can enjoy, pauses that leave matters unresolved, and support you can appreciate without yet feeling comfortable. Keeping those differences visible gives a more accurate picture than treating every pause as avoidance—or every break as recovery.";
+ const notice="A working interpretation for self-reflection, not a diagnosis or a physiological measurement.";
+ const words=(text:string)=>(text.match(/[A-Za-z]+/gu)??[]).join(" ");
+ for(const fillerCount of [1,34,35,36,37,38,39,40,41,42,43,44]){
+  const filler=Array.from({length:fillerCount},(_,index)=>`Closing filler ${index+1}.`).join("\n");
+  const rendered=await renderMarkdownPdf(`${filler}\n\n${closing}\n\n---\n\n*${notice}*`,"Terminal notice boundary");
+  const pages=inspectPdf(rendered.bytes);
+  const closingPage=pages.findIndex(page=>page.some(run=>run.text.startsWith("The useful distinction")));
+  const noticePage=pages.findIndex(page=>page.some(run=>run.text.startsWith("A working interpretation")));
+  assert.ok(closingPage>=0&&noticePage>=0);
+  assert.equal(noticePage,closingPage,`closing paragraph and notice stay together at filler count ${fillerCount}`);
+  assert.deepEqual(rulePageIndexes(rendered.bytes),[closingPage]);
+  const body=pages[closingPage].filter(run=>run.size===10.5);
+  assert.ok(words(body.map(run=>run.text).join(" ")).includes(words(`${closing} ${notice}`)),"all closing words remain in order on the same page");
+  for(const run of body){assert.equal(run.font,"Helvetica");assert.equal(run.x,58);assertColor(run.color,"263442");}
+  if(fillerCount===1)assert.equal(pages.length,1,"a closing group that fits must not be moved unnecessarily");
+ }
+});
+
+test("an oversized terminal paragraph keeps flowing before its closing notice",async()=>{
+ const tokens=Array.from({length:841},(_,index)=>`closing${String(index).padStart(5,"0")}`);
+ const rendered=await renderMarkdownPdf(`${tokens.join(" ")}\n\n---\n\n*Working interpretation for self-reflection.*`,"Oversized closing group");
+ const pages=inspectPdf(rendered.bytes);
+ const bodyPages=pages.map(page=>page.filter(run=>/closing\d{5}/u.test(run.text)));
+ assert.ok(bodyPages.length>=3);
+ assert.ok(bodyPages.every(page=>page.length>=2),"an oversized group must not add an empty or one-line body page");
+ assert.deepEqual(bodyPages.flatMap(page=>page.flatMap(run=>run.text.match(/closing\d{5}/gu)??[])),tokens);
+ for(const run of bodyPages.flat()){assert.equal(run.font,"Helvetica");assert.equal(run.size,10.5);assert.equal(run.x,58);assertColor(run.color,"263442");}
+ assert.deepEqual(rulePageIndexes(rendered.bytes),[pages.length-1]);
+ assert.ok(pages.at(-1)!.some(run=>run.text==="Working interpretation for self-reflection."));
+});
+
+test("a terminal heading stays with its short closing paragraph and notice",async()=>{
+ const closing="The useful distinction is between creating a buffer and getting usable room back. You know something of both: space you can enjoy, pauses that leave matters unresolved, and support you can appreciate without yet feeling comfortable. Keeping those differences visible gives a more accurate picture than treating every pause as avoidance—or every break as recovery.";
+ for(let count=30;count<=44;count++){
+  const filler=Array.from({length:count},(_,index)=>`Heading filler ${index+1}.`).join("\n");
+  const rendered=await renderMarkdownPdf(`${filler}\n\n## Closing heading\n\n${closing}\n\n---\n\n*Working interpretation for self-reflection.*`,"Terminal heading boundary");
+  const pages=inspectPdf(rendered.bytes);
+  const heading=pages.findIndex(page=>page.some(run=>run.text==="Closing heading"));
+  const paragraph=pages.findIndex(page=>page.some(run=>run.text.startsWith("The useful distinction")));
+  const notice=pages.findIndex(page=>page.some(run=>run.text==="Working interpretation for self-reflection."));
+  assert.equal(heading,paragraph,`heading stays with closing group at filler count ${count}`);
+  assert.equal(paragraph,notice);
+  assert.deepEqual(rulePageIndexes(rendered.bytes),[heading]);
+ }
+});
+
+test("a terminal heading keeps opening lines when the complete closing group is too tall",async()=>{
+ for(const count of [280,300,320,340,360,841]){
+  const tokens=Array.from({length:count},(_,index)=>`closing${String(index).padStart(5,"0")}`);
+  const rendered=await renderMarkdownPdf(`## Closing heading\n\n${tokens.join(" ")}\n\n---\n\n*Working interpretation for self-reflection.*`,"Tall headed closing group");
+  const pages=inspectPdf(rendered.bytes);
+  const heading=pages.findIndex(page=>page.some(run=>run.text==="Closing heading"));
+  assert.ok(pages[heading].filter(run=>/closing\d{5}/u.test(run.text)).length>=2,`heading stays with opening lines for ${count} tokens`);
+  assert.deepEqual(pages.flatMap(page=>page.flatMap(run=>run.text.match(/closing\d{5}/gu)??[])),tokens);
+  assert.ok(pages.every(page=>page.some(run=>/closing\d{5}/u.test(run.text))),"no heading-only, notice-only or decoration-only page in these fixtures");
+ }
+});
+
 test("a product-frame separator stays on the page with its following notice",async()=>{
  for(let lineCount=34;lineCount<=44;lineCount++){
   const filler=Array.from({length:lineCount},(_,index)=>`Body line ${index+1}.`).join("\n");

@@ -1,0 +1,11 @@
+# Keep the closing notice with the report ending
+
+The fresh V117 Mapping PDF put its separator and nonclinical notice on a third page by themselves. The shared renderer now keeps a short final paragraph, terminal separator and closing notice together when the group fits on a page. If a heading immediately precedes that paragraph, the heading owns the same preflight. Groups too tall to fit retain normal paragraph flow and widow protection. Wording, font size, margins and mid-report separators are unchanged.
+
+The original renderer fails the new fixed-boundary regression. The first candidate passed 16 pagination tests, but independent review identified a heading interaction those tests missed: moving the closing paragraph could strand its heading. A separate actual PDF reproduction failed at filler count 32. That candidate and failure remain preserved. The corrected implementation passes 18/18 pagination tests, including the fixed heading sweep and oversized-group controls. Application typechecking and whitespace checks pass.
+
+Four unchanged articles were rendered again: current accepted V117 Mapping through canonical validation, and historically accepted V115 IFS, State and Attachment as layout regressions. All 5,138 source words remain in order across 12 pages. Root and independent review inspected all 12 first-candidate pages; all corrected-candidate page images are byte-identical, so that visual assessment transfers by verified identity. No new clipping, raw separator, isolated continuation line or notice-only page was found.
+
+Mapping and State still have sparse final pages, now containing their complete closing paragraphs and notices. This is a grouping fix, not a page-count reduction. Historical articles are not reapproved against current source, and no accepted Synthesis artifact was available in these selected suites. The renderer is shared across all five report types; all-five prose and delivery effectiveness remain separate open work.
+
+Evidence: `.codex-temp/v118-pdf-review-basis-g2.json` (`9320a30fbb07f420122b5265d181ca3f9f595496e4cac394ccfdeb1efe75109d`), the separate independent acceptance and root disposition, and `.report-dev/pdf-layout-v118-20261208-g2`. Original reports, G1 artifacts, negative-control logs and the reproduced heading failure remain unchanged.

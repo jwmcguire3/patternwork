@@ -209,6 +209,26 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
     };
 
     const markdownLines = normalizeLf(markdown).split("\n");
+    const contentIndexes = markdownLines.flatMap((line, index) => line.trim() ? [index] : []);
+    const closingIndex = contentIndexes.at(-3);
+    const closingRuleIndex = contentIndexes.at(-2);
+    const noticeIndex = contentIndexes.at(-1);
+    const isPlainParagraph = (line: string) => !isThematicBreak(line)
+      && !/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>)/u.test(line);
+    const hasTerminalNotice = closingIndex !== undefined && closingRuleIndex !== undefined && noticeIndex !== undefined
+      && isPlainParagraph(markdownLines[closingIndex]) && isThematicBreak(markdownLines[closingRuleIndex])
+      && isPlainParagraph(markdownLines[noticeIndex]);
+    const precedingIndex = contentIndexes.at(-4);
+    const terminalHeadingIndex = hasTerminalNotice && precedingIndex !== undefined
+      && /^\s{0,3}#{1,6}\s+/u.test(markdownLines[precedingIndex]) ? precedingIndex : undefined;
+    const closingGroupHeight = (paragraphHeight: number, width: number) => {
+      if (!hasTerminalNotice) return 0;
+      const gap = doc.currentLineHeight(true) * 0.35;
+      const noticeHeight = doc.heightOfString(stripInlineMarkdown(markdownLines[noticeIndex]), { width, lineGap: 3 });
+      const beforeRuleGap = closingRuleIndex > closingIndex + 1 ? gap : 0;
+      // Include the following thematic-break branch's clearance, not just glyphs.
+      return paragraphHeight + beforeRuleGap + 12 + gap + Math.max(24, noticeHeight);
+    };
     for (const [lineIndex, rawLine] of markdownLines.entries()) {
       const line = rawLine.trimEnd();
       if (!line.trim()) {
@@ -281,6 +301,12 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
           const widowAllowance = followingPlan.reservePageOffsets.has(0) ? followingPlan.lineStep : 0;
           const keptBodyHeight = followingPlan.moveStart ? bodyHeight + markerOffset : openingHeight + markerOffset;
           followingHeight = precedingBlankHeight + Math.max(nextList ? 30 : 24, keptBodyHeight + widowAllowance);
+          if (lineIndex === terminalHeadingIndex) {
+            const closingHeight = closingGroupHeight(bodyHeight, followingWidth);
+            if (headingGap + headingHeight + precedingBlankHeight + closingHeight <= doc.page.maxY() - doc.page.margins.top) {
+              followingHeight = precedingBlankHeight + closingHeight;
+            }
+          }
         }
         const headingKeepHeight = Math.min(headingGap + headingHeight + followingHeight, CONTENT_BOTTOM - MARGIN);
         if (doc.y + headingKeepHeight > doc.page.maxY()) doc.addPage();
@@ -301,6 +327,14 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
         ensureSpace(24);
         const width = PAGE_WIDTH - MARGIN * 2 - (quote ? 18 : 0);
         doc.font(quote ? "Helvetica-Oblique" : "Helvetica").fontSize(10.5).fillColor(quote ? "#526273" : "#263442");
+        if (hasTerminalNotice && lineIndex === closingIndex && terminalHeadingIndex === undefined) {
+          // Keep a short closing paragraph with its final rule and notice, so
+          // the notice cannot acquire a page of its own. An immediately preceding
+          // heading owns this preflight instead. Oversized groups retain normal flow.
+          const paragraphHeight = doc.heightOfString(text, { width, lineGap: 3 });
+          const keepHeight = closingGroupHeight(paragraphHeight, width);
+          if (keepHeight <= doc.page.maxY() - doc.page.margins.top && doc.y + keepHeight > doc.page.maxY()) doc.addPage();
+        }
         renderParagraph(text, width, 3, () => {
           doc.font(quote ? "Helvetica-Oblique" : "Helvetica").fontSize(10.5).fillColor(quote ? "#526273" : "#263442").text(text, quote ? MARGIN + 18 : MARGIN, doc.y, { width, lineGap: 3, align: "left" });
         });
