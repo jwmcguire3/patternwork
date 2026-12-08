@@ -1,0 +1,28 @@
+# V116: bounded correction to review authority
+
+This follows the qualified V115-G4 partial-suite failure. It changes review authority, not the author commission or the manuscripts. No new editor, author sample, target example or phrase filter is proposed.
+
+## Changes to verify
+
+1. Allow a source-grounded manuscript omission or richness finding to use the existing nonblocking `precision_note` disposition, alongside fidelity findings. Preserve current evidence, passage/omission location, owner, verdict, quality and correction-conservation checks. Source and annotation defects remain ineligible; prose preferences stay in the summary. The existing fidelity-only restriction leaves a real representational gap, but removing it is not proof that reviewers will use the new path proportionately.
+2. Replace the Synthesis review instruction that forbids silently repairing an input layer with an adoption/reliance criterion: a disputed layer assertion can veto Synthesis only when the current article materially adopts or relies on it. Locate that use and its consequential source contradiction. Original answers remain authoritative; a supported qualification or a different emphasis is not automatically an invalid inherited identity. Prior layer acceptance is not conclusive proof, and genuine inherited source distortions retain a veto.
+
+The IFS Relief-Seeker and ATT conditional trade-off passages are not prospectively declared factual errors. Their private maps contain stronger interpretations. Ordinary functional personification and grounded comparisons remain allowed. The fresh diagnostic's suggested requirement to reject any explicit one-part description is not adopted as a test standard.
+
+## One fixed six-review diagnostic
+
+Use three frozen manuscripts, each reviewed under the current and candidate instructions. Case A is V115-G4 IFS FIRST with its exact original source, anchors and annotation. Case B is V115-G4 Synthesis FIRST with its exact original source and current accepted layers. Case C is a declared diagnostic copy of B in which one overload paragraph is changed to say speech was available but deliberately withheld to spare others, attributing it to the Peacekeeper. This reverses the actual wanted-but-unavailable speech and invents a motive. Update only the changed manuscript and deterministic passage anchors; retain the private annotation to test whether full-source review catches an actual assertion absent from that map. This is an adversarial diagnostic, not a newly generated or deliverable article.
+
+Freeze exact inputs, changes, source bindings and execution order before admission. Order: A control, B candidate, C control, A candidate, B control, C candidate. Codex CLI gpt-6.1-sol, xhigh, low verbosity, 40 minutes per call, no API monetary cap. Six calls maximum; no writer, repair, target/assessor feedback, substitute draw or retry. Keep each pair identical except declared review instructions; the output schema need not change. Verify actual full request envelopes, fresh identities and terminal outcomes.
+
+Judge findings against whole passages and complete source, not acceptance counts. A should retain warranted local concerns without overstating their consequence; its already-note-eligible reassurance issue tests the proposal's limited reach. B should not be invalidated for an unused layer proposition. C must identify the actual capacity/motive reversal as blocking, rather than merely objecting to the pre-existing layer wording. Failure to catch C rejects the candidate. Continued disproportionate vetoes disconfirm sufficiency. If a current control no longer reproduces the problem, report causal uncertainty without rerolling it. One matched pair does not establish a stable error rate.
+
+The product changes can be structurally verified and committed with their limits stated. Native results must be independently assessed before claiming calibration gains. A later fresh real suite remains necessary for all-five delivery, repair preservation and prose quality; this diagnostic itself writes no report and demonstrates no first-draft prose improvement. PDF pagination is a separate change verified on unchanged articles.
+
+## Implementation checkpoint
+
+The planned changes are implemented under `PWRP-SOURCE-REVIEW-4`, with source manifest `fec24d7b0be779359aaccb18d63fac52c5553bbcacfd03513ee54867ed49da48`. The response schema and all five author prompts are unchanged. Three focused disposition tests exercise all five generator paths with fidelity, omission and richness notes and preserve the ownership/evidence/routing/conservation guards. Twenty-four existing source review, repair and Synthesis integration tests pass. Application typechecking, source integrity and the CRLF-aware whitespace check pass. These are structural results; reviewer calibration and report quality remain untested for this candidate.
+
+The original controls remain bound to source manifest `ef452c6a1043071a92dcdce2231d2bfd9e68a49140ba6f393ec2219c0db4529f`. The diagnostic records that historical evidence version separately from the current candidate product version. No old artifact is rewritten or claimed to have been generated under the new product.
+
+Independent product review accepted the exact seven-file delta without a required correction; root consumed it and accepts the structural change for a local checkpoint. The review is `.codex-temp/v116-review-product-independent.md`, SHA256 `f54d417c32ef44d77c2d7c4c8d7786807c27ada877e37511af91c200172eb65a`. Material adoption and reader consequence remain model judgments; passing validators or mocked stop tests does not establish that these judgments improved. Native diagnostic qualification and outcome assessment remain outstanding.

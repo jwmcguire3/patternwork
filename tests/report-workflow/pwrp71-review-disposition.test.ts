@@ -7,19 +7,21 @@ import { prepareSourceReview, sourceReviewCorrectionIssues, validateSourceReview
 import type { Pwrp71ReportArtifact } from "../../lib/server/reports/pwrp71-validation.ts";
 import { acceptedSourceLayers, sourceAcceptance, sourceFixture, sourceOptions, sourceProvider } from "./helpers/pwrp71-source-fixture.ts";
 
-function precisionNote(evidenceId: string): JsonObject {
-  return {id:"precision-1",disposition:"precision_note",category:"fidelity",owner:"manuscript",
+function precisionNote(evidenceId: string, category: "fidelity" | "omission" | "richness" = "fidelity"): JsonObject {
+  return {id:`precision-${category}`,disposition:"precision_note",category,owner:"manuscript",
     anchor_ids:["paragraph-1"],evidence_ids:[evidenceId],problem:"The local wording narrows the reported alternative.",
     reader_impact:"The particular description is narrower, while the paragraph's central distinction remains supported.",
     requested_change:"Retain both reported alternatives in this reference."};
 }
 
-test("all five source pipelines retain grounded precision notes without another author call",async()=>{
+test("all five source pipelines retain fidelity, omission and richness notes without another author call",async()=>{
   const layers=await acceptedSourceLayers();
   for(const type of ["MAP","IFS","PV","ATT","SYNTHESIS"] as const){
     const value=await sourceFixture(type,type==="SYNTHESIS"?layers:undefined);
-    const note={...precisionNote(value.observationId),...(type==="SYNTHESIS"?{layer_references:[]}: {})};
-    const review={...sourceAcceptance,issues:[note]};
+    const notes=(["fidelity","omission","richness"] as const).map(category=>({
+      ...precisionNote(value.observationId,category),...(type==="SYNTHESIS"?{layer_references:[]}: {}),
+    }));
+    const review={...sourceAcceptance,issues:notes};
     const requests:OpenRouterGenerationRequest[]=[];
     const receipts:JsonObject[]=[];
     const result=await generateCanonicalReport(sourceOptions(value,sourceProvider(value,request=>
@@ -28,11 +30,11 @@ test("all five source pipelines retain grounded precision notes without another 
     assert.equal(result.ok,true,`${type}: ${JSON.stringify(result)}`);
     assert.equal(requests.length,3,type);
     assert.equal(requests.filter(request=>request.schemaName.includes("_manuscript_")).length,1,type);
-    assert.deepEqual((receipts[0].review as JsonObject).issues,[note],"the note remains bound and visible in the saved review");
+    assert.deepEqual((receipts[0].review as JsonObject).issues,notes,"every note remains bound and visible in the saved review");
   }
 });
 
-test("precision notes require manuscript fidelity, a current source reference and an exact passage",async()=>{
+test("nonblocking source findings retain owner, evidence, passage and verdict requirements",async()=>{
   const value=await sourceFixture("IFS");
   const generated=await generateCanonicalReport(sourceOptions(value,sourceProvider(value)));
   assert.equal(generated.ok,true);if(!generated.ok)return;
@@ -40,13 +42,17 @@ test("precision notes require manuscript fidelity, a current source reference an
   const note=precisionNote(value.observationId);
   const validate=(issue:JsonObject)=>validateSourceReview({artifact,packet:value.packet,source:value.reportSource,
     value:prepareSourceReview({...sourceAcceptance,issues:[issue]},artifact,value.packet,value.reportSource)});
-  assert.equal(validate(note).ok,true);
-  for(const [category,owner]of [["prose","manuscript"],["omission","manuscript"],["annotation","annotation"],["source_invalid","source"]]){
+  for(const category of ["fidelity","omission","richness"] as const){
+    const current=precisionNote(value.observationId,category);
+    assert.equal(validate(current).ok,true);
+    assert.ok(validate({...current,evidence_ids:[]}).issues.some(issue=>issue.code==="review_precision_evidence"));
+    assert.ok(validate({...current,evidence_ids:["missing"]}).issues.some(issue=>issue.code==="review_reference"));
+    if(category==="omission") assert.equal(validate({...current,anchor_ids:[]}).ok,true,"an absent meaning can be located by its neglected source");
+    else assert.ok(validate({...current,anchor_ids:[]}).issues.some(issue=>issue.code==="review_passage_required"));
+  }
+  for(const [category,owner]of [["prose","manuscript"],["annotation","annotation"],["source_invalid","source"],["fidelity","source"]]){
     assert.ok(validate({...note,category,owner}).issues.some(issue=>issue.code==="review_precision_scope"));
   }
-  assert.ok(validate({...note,evidence_ids:[]}).issues.some(issue=>issue.code==="review_precision_evidence"));
-  assert.ok(validate({...note,evidence_ids:["missing"]}).issues.some(issue=>issue.code==="review_reference"));
-  assert.ok(validate({...note,anchor_ids:[]}).issues.some(issue=>issue.code==="review_passage_required"));
   assert.ok(validate({...note,disposition:"blocking"}).issues.some(issue=>issue.code==="review_route"),"a blocking finding cannot accompany acceptance");
   const {disposition:_oldContract,...withoutDisposition}=note;
   assert.ok(validate(withoutDisposition).issues.some(issue=>issue.code==="review_schema"),"old findings cannot silently acquire nonblocking authority");

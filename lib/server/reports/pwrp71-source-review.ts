@@ -8,7 +8,7 @@ import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 import { acceptedLayerBindings, SOURCE_LAYER_TYPES } from "./pwrp71-source-layers.ts";
 
-export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-3";
+export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-4";
 
 const DIMENSIONS = ["source_fidelity", "richness", "prose"] as const;
 const REVIEW_BINDINGS = ["review_contract", "report_release", "reviewed_draft_sha256", "reviewed_manuscript_sha256", "reviewed_source_annotation_sha256", "reviewed_evidence_sha256", "accepted_layers_sha256"] as const;
@@ -155,7 +155,7 @@ function referenceIssues(review: SourceReview, artifact: Pwrp71ReportArtifact, p
       issues.push(issue("review_omission_evidence", `${path}.evidence_ids`, "Ground a consequential omission in the neglected answers."));
     }
     if (row.disposition === "precision_note" && row.evidence_ids.length === 0) {
-      issues.push(issue("review_precision_evidence", `${path}.evidence_ids`, "Ground the local factual imprecision in the current source."));
+      issues.push(issue("review_precision_evidence", `${path}.evidence_ids`, "Ground the nonblocking manuscript finding in the current source."));
     }
     if (row.owner === "manuscript" && row.category !== "omission" && row.anchor_ids.length === 0) {
       issues.push(issue("review_passage_required", `${path}.anchor_ids`, "Locate the manuscript problem in a current passage."));
@@ -180,8 +180,8 @@ function verdictIssues(review: SourceReview): ValidationIssue[] {
     issues.push(issue("review_accept_with_criticism", "$.quality_assessment", "An accepted manuscript needs adequate judgments across the review dimensions."));
   }
   for (const [index, row] of review.issues.entries()) {
-    if (row.disposition === "precision_note" && (row.category !== "fidelity" || row.owner !== "manuscript")) {
-      issues.push(issue("review_precision_scope", `$.issues[${index}].disposition`, "Only a manuscript fidelity finding can be a nonblocking precision note."));
+    if (row.disposition === "precision_note" && (!["fidelity", "omission", "richness"].includes(row.category) || row.owner !== "manuscript")) {
+      issues.push(issue("review_precision_scope", `$.issues[${index}].disposition`, "Only a manuscript fidelity, omission or richness finding can be a nonblocking precision note."));
     }
     const expectedOwner = row.category === "source_invalid" ? "source" : row.category === "annotation" ? "annotation" : "manuscript";
     if (row.owner !== expectedOwner) issues.push(issue("review_owner", `$.issues[${index}].owner`, "Assign the issue to the stage that can resolve it."));
