@@ -82,25 +82,25 @@ function aliases(ids: Iterable<string>, noun: string): Map<string, string> {
 
 function reference(index: Map<string, string>, id: string): string {
   const result = index.get(id);
-  if (!result) throw new Error("The IFS answer record contains an unresolved source identity.");
+  if (!result) throw new Error("The source answer record contains an unresolved source identity.");
   return result;
 }
 
 /** Project the current answered source, keeping each selected option and its full authored question. */
-export function buildIfsAnswerRecord(packet: JsonObject, authoredQuestionContext: JsonObject): JsonObject {
+export function buildSourceAnswerRecord(packet: JsonObject, authoredQuestionContext: JsonObject): JsonObject {
   const observations = rows<Observation>(packet.observations);
   const questions = rows<AuthoredQuestion>(authoredQuestionContext.observations);
   const questionsByAnswer = new Map(questions.map(question => [question.evidence_id, question]));
   if (!observations.length || questions.length !== observations.length || questionsByAnswer.size !== questions.length
     || authoredQuestionContext.packet_content_sha256 !== packet.content_sha256) {
-    throw new Error("The IFS answer record requires current authored question context for every selected answer.");
+    throw new Error("The source answer record requires current authored question context for every selected answer.");
   }
 
   for (const answer of observations) {
     const question = questionsByAnswer.get(answer.id);
     if (!question?.prompt || question.option_text !== answer.text || question.option_id !== answer.option_id
       || question.item_id !== answer.item_id || question.occurrence_id !== answer.occurrence_id || question.step_id !== answer.step_id) {
-      throw new Error("An IFS answer does not match its exact authored question and selected text.");
+      throw new Error("A source answer does not match its exact authored question and selected text.");
     }
   }
 
@@ -119,7 +119,7 @@ export function buildIfsAnswerRecord(packet: JsonObject, authoredQuestionContext
   ]);
   for (const id of includedEpisodes) {
     const episode = episodeById.get(id);
-    if (!episode) throw new Error("An IFS answer is missing its source situation.");
+    if (!episode) throw new Error("A source answer is missing its source situation.");
     if (episode.linked_from) includedEpisodes.add(episode.linked_from);
     for (const other of episode.distinct_from) includedEpisodes.add(other);
   }

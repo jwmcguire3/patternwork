@@ -53,6 +53,7 @@ function draft(sourceRelease: string, packetValue = packet()): Record<string, un
   const p = packetValue as Record<string, unknown>;
   return {
     ...syntheticCompiledBindings,
+    manuscript: "# A reported moment\n\n## One moment\n\nThe response was noticed.\n",
     report_release: sourceRelease,
     release_id: p.release_id,
     snapshot_id: p.snapshot_id,

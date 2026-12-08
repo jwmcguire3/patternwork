@@ -139,14 +139,24 @@ test("PWRP 7.1 customer workflow generates the complete pass, verifies PDFs, rel
       generationRequests.push(request.schemaName);
       const reportType = request.schemaName.match(/patternwork_(map|ifs|pv|att|synthesis)_pwrp71_/u)?.[1]?.toUpperCase();
       assert.ok(reportType, `unexpected request schema: ${request.schemaName}`);
-      if (reportType === "SYNTHESIS" && request.schemaName.endsWith("_formulation_7")) {
-        assert.match(request.prompt, /"accepted_layer_graphs"\s*:\s*\{/u);
-        for (const layer of ["IFS", "PV", "ATT"]) assert.match(request.prompt, new RegExp(`"report_type":"${layer}"`, "u"));
+      if (reportType === "SYNTHESIS") {
+        const data = JSON.parse(request.prompt.slice(request.prompt.indexOf("\n\n{") + 2));
+        const author = request.schemaName.endsWith("_manuscript_2");
+        const layers = author ? data.accepted_layer_manuscripts : data.accepted_layer_sources;
+        assert.deepEqual(Object.keys(layers).sort(), ["ATT", "IFS", "PV"]);
+        for (const layer of ["IFS", "PV", "ATT"]) {
+          assert.equal(layers[layer].manuscript, outputDrafts.get(layer)?.manuscript);
+          if (author) assert.deepEqual(Object.keys(layers[layer]).sort(), ["entities", "manuscript"]);
+          else {
+            assert.ok(Array.isArray(layers[layer].graph.claims));
+            assert.match(layers[layer].binding.source_annotation_sha256, /^[a-f0-9]{64}$/u);
+          }
+        }
       }
       const output = offlinePwrp71StageOutput({ source: value.reportSource, packet: value.packet, request });
-      if (request.schemaName.endsWith("_review_candidate_9")) {
+      if (request.schemaName.endsWith("_source_review_2")) {
         const data = JSON.parse(request.prompt.slice(request.prompt.indexOf("\n\n{") + 2));
-        outputDrafts.set(reportType, data.draft);
+        outputDrafts.set(reportType, { manuscript: data.manuscript });
       }
       return fakeOpenRouterResponse(output,1000);
   };
@@ -216,9 +226,11 @@ test("PWRP 7.1 customer workflow generates the complete pass, verifies PDFs, rel
   const result = await passReportWorkflow(input);
   assert.deepEqual(result, { status: "released", reportTypes: ["IFS", "PV", "ATT", "SYNTHESIS"] });
   assert.deepEqual(releasedTypes, ["IFS", "PV", "ATT", "SYNTHESIS"]);
-  assert.equal(generationRequests.length, 21, "IFS uses three source stages and PV, ATT, and SYNTHESIS each use six guarded stages");
-  assert.ok(generationRequests.includes("patternwork_ifs_pwrp71_source_review_1"));
-  assert.ok(generationRequests.includes("patternwork_synthesis_pwrp71_review_candidate_9"));
+  assert.equal(generationRequests.length, 12, "all four reports use manuscript, annotation, and full-source review");
+  for (const type of ["IFS", "PV", "ATT", "SYNTHESIS"]) {
+    assert.deepEqual(generationRequests.filter(schema => schema.startsWith(`patternwork_${type.toLowerCase()}_`)),
+      ["manuscript_2", "annotation_2", "source_review_2"].map(stage => `patternwork_${type.toLowerCase()}_pwrp71_${stage}`));
+  }
   assert.equal(pdfVerificationCalls, 4, "canonical PDF rendering and verification runs for all artifacts");
   assert.equal(deliveryCalls, 1);
   assert.equal(database.state.ledgers.size,1,"the complete customer pass uses one durable assessment budget");

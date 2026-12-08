@@ -1,16 +1,17 @@
 import Ajv2020 from "ajv/dist/2020.js";
-import type { JsonObject, JsonValue, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
+import type { JsonObject, JsonValue, ReportType, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
 import { assertProviderPayloadPrivacy } from "../openrouter/privacy-boundary.ts";
 import { validateCurrentPwrp71Artifact } from "./pwrp71-artifact.ts";
 import { digest } from "./pwrp71-formulation-core.ts";
 import type { Pwrp71StructuralReviewReceipt } from "./pwrp71-review.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
+import { acceptedLayerBindings, SOURCE_LAYER_TYPES } from "./pwrp71-source-layers.ts";
 
-export const IFS_SOURCE_REVIEW_CONTRACT = "PWRP-IFS-SOURCE-REVIEW-1";
+export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-2";
 
 const DIMENSIONS = ["source_fidelity", "richness", "prose"] as const;
-const REVIEW_BINDINGS = ["review_contract", "report_release", "reviewed_draft_sha256", "reviewed_manuscript_sha256", "reviewed_source_annotation_sha256", "reviewed_evidence_sha256"] as const;
+const REVIEW_BINDINGS = ["review_contract", "report_release", "reviewed_draft_sha256", "reviewed_manuscript_sha256", "reviewed_source_annotation_sha256", "reviewed_evidence_sha256", "accepted_layers_sha256"] as const;
 
 type ReviewVerdict = "accept" | "revise" | "invalid_input";
 type IssueOwner = "source" | "manuscript" | "annotation";
@@ -27,7 +28,7 @@ interface SourceReviewIssue extends JsonObject {
   readonly requested_change: string;
 }
 
-interface IfsSourceReview extends JsonObject {
+interface SourceReview extends JsonObject {
   readonly verdict: ReviewVerdict;
   readonly revision_target: IssueOwner | "none";
   readonly issues: SourceReviewIssue[];
@@ -43,7 +44,7 @@ const string = { type: "string" };
 const references = { type: "array", items: string };
 const status = { type: "string", enum: ["adequate", "revise"] };
 
-export function ifsReviewAuthoringSchema(): JsonObject {
+export function sourceReviewAuthoringSchema(reportType: ReportType): JsonObject {
   return strictObject({
     verdict: { type: "string", enum: ["accept", "revise", "invalid_input"] },
     revision_target: { type: "string", enum: ["none", "source", "manuscript", "annotation"] },
@@ -58,6 +59,9 @@ export function ifsReviewAuthoringSchema(): JsonObject {
         problem: string,
         reader_impact: string,
         requested_change: string,
+        ...(reportType === "SYNTHESIS" ? { layer_references: { type: "array", items: strictObject({
+          report_type: { type: "string", enum: [...SOURCE_LAYER_TYPES] }, claim_ids: references,
+        }) } } : {}),
       }),
     },
     quality_assessment: strictObject(Object.fromEntries(DIMENSIONS.map(dimension => [dimension, status]))),
@@ -65,11 +69,16 @@ export function ifsReviewAuthoringSchema(): JsonObject {
   });
 }
 
-const schema = ifsReviewAuthoringSchema();
-const reviewSchema = new Ajv2020({ allErrors: true, strict: false }).compile<IfsSourceReview>(strictObject({
-  ...schema.properties as JsonObject,
-  ...Object.fromEntries(REVIEW_BINDINGS.map(field => [field, string])),
-}));
+const reviewSchemas = new Map<ReportType, ReturnType<Ajv2020["compile"]>>();
+function currentReviewSchema(reportType: ReportType) {
+  if (!reviewSchemas.has(reportType)) {
+    const schema = sourceReviewAuthoringSchema(reportType);
+    reviewSchemas.set(reportType, new Ajv2020({ allErrors: true, strict: false }).compile<SourceReview>(strictObject({
+      ...schema.properties as JsonObject, ...Object.fromEntries(REVIEW_BINDINGS.map(field => [field, string])),
+    })));
+  }
+  return reviewSchemas.get(reportType)!;
+}
 
 function object(value: unknown): JsonObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : undefined;
@@ -94,22 +103,23 @@ function nonempty(value: unknown): value is string {
 function reviewBindings(artifact: Pwrp71ReportArtifact, packet: JsonObject, source: Pwrp71SourcePackage): Record<typeof REVIEW_BINDINGS[number], string> {
   const annotation = object(artifact.source_annotation);
   return {
-    review_contract: IFS_SOURCE_REVIEW_CONTRACT,
+    review_contract: SOURCE_REVIEW_CONTRACT,
     report_release: source.policy.release,
     reviewed_draft_sha256: digest(artifact.draft),
     reviewed_manuscript_sha256: String(annotation?.manuscript_sha256 ?? ""),
     reviewed_source_annotation_sha256: String(annotation?.content_sha256 ?? ""),
     reviewed_evidence_sha256: String(packet.content_sha256 ?? ""),
+    accepted_layers_sha256: String(object(annotation?.binding)?.accepted_layers_sha256 ?? ""),
   };
 }
 
 /** Raw output must pass privacy checks before the runtime binds it to the candidate. */
-export function prepareIfsReview(value: unknown, artifact: Pwrp71ReportArtifact, packet: JsonObject, source: Pwrp71SourcePackage): JsonObject {
+export function prepareSourceReview(value: unknown, artifact: Pwrp71ReportArtifact, packet: JsonObject, source: Pwrp71SourcePackage): JsonObject {
   assertProviderPayloadPrivacy(value);
   return { ...object(value), ...reviewBindings(artifact, packet, source) };
 }
 
-function referenceIssues(review: IfsSourceReview, artifact: Pwrp71ReportArtifact, packet: JsonObject): ValidationIssue[] {
+function referenceIssues(review: SourceReview, artifact: Pwrp71ReportArtifact, packet: JsonObject, acceptedLayers: Readonly<Record<string, JsonObject>>): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const anchors = new Set(rows(object(artifact.source_annotation)?.anchors).map(anchor => anchor.anchor_id));
   const observations = new Map(rows(packet.observations).map(row => [row.id, row]));
@@ -132,6 +142,13 @@ function referenceIssues(review: IfsSourceReview, artifact: Pwrp71ReportArtifact
         issues.push(issue("review_reference", `${path}.evidence_ids[${i}]`, "Cite a current observation from the supplied source."));
       }
     }
+    for (const [i, ref] of rows(row.layer_references).entries()) {
+      const layer = object(acceptedLayers[String(ref.report_type)]);
+      const claims = new Set(rows(layer?.claims).map(claim => claim.id));
+      if (!layer || strings(ref.claim_ids).some(id => !claims.has(id))) {
+        issues.push(issue("review_layer_reference", `${path}.layer_references[${i}]`, "Locate the problem in a current accepted layer; every supplied claim must resolve."));
+      }
+    }
     if (row.category === "omission" && row.evidence_ids.length === 0) {
       issues.push(issue("review_omission_evidence", `${path}.evidence_ids`, "Ground a consequential omission in the neglected answers."));
     }
@@ -145,7 +162,7 @@ function referenceIssues(review: IfsSourceReview, artifact: Pwrp71ReportArtifact
   return issues;
 }
 
-function verdictIssues(review: IfsSourceReview): ValidationIssue[] {
+function verdictIssues(review: SourceReview): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const owners = new Set(review.issues.map(row => row.owner));
   const expectedRoute = owners.has("source") ? "source" : owners.has("manuscript") ? "manuscript" : owners.has("annotation") ? "annotation" : "none";
@@ -164,7 +181,7 @@ function verdictIssues(review: IfsSourceReview): ValidationIssue[] {
   return issues;
 }
 
-export function validateIfsReview(input: {
+export function validateSourceReview(input: {
   readonly value: unknown;
   readonly artifact: Pwrp71ReportArtifact;
   readonly packet: JsonObject;
@@ -175,14 +192,19 @@ export function validateIfsReview(input: {
   catch { return { ok: false, issues: [issue("respondent_privacy", "$.review", "Review contains prohibited respondent classification, name or identity fields.")] }; }
 
   const { artifact, packet, source } = input;
-  const current = validateCurrentPwrp71Artifact({ value: artifact, reportType: "IFS", snapshotId: String(packet.snapshot_id ?? ""), packet, source });
+  const acceptedLayers = input.acceptedLayers ?? {};
+  const current = validateCurrentPwrp71Artifact({ value: artifact, reportType: artifact.report_type, snapshotId: String(packet.snapshot_id ?? ""), packet, source, acceptedLayers });
   if (!current.ok) return current;
+  const reviewSchema = currentReviewSchema(artifact.report_type);
   if (!reviewSchema(input.value)) {
     return { ok: false, issues: (reviewSchema.errors ?? []).map(error => issue("review_schema", error.instancePath || "$", error.message ?? "Review schema validation failed.")) };
   }
-  const review = input.value;
+  const review = input.value as SourceReview;
   const bindings = reviewBindings(artifact, packet, source);
-  const issues = [...verdictIssues(review), ...referenceIssues(review, artifact, packet)];
+  const issues = [...verdictIssues(review), ...referenceIssues(review, artifact, packet, acceptedLayers)];
+  if (review.accepted_layers_sha256 !== digest(acceptedLayerBindings(acceptedLayers))) {
+    issues.push(issue("review_layer_binding", "$.accepted_layers_sha256", "Review must bind to the exact current accepted layer drafts and annotations."));
+  }
   for (const field of REVIEW_BINDINGS) {
     if (review[field] !== bindings[field]) issues.push(issue("review_binding", `$.${field}`, "Review must bind to the exact current manuscript, draft, annotation and evidence."));
   }
@@ -196,6 +218,7 @@ export function validateIfsReview(input: {
     reviewed_manuscript_sha256: bindings.reviewed_manuscript_sha256,
     reviewed_source_annotation_sha256: bindings.reviewed_source_annotation_sha256,
     reviewed_evidence_sha256: bindings.reviewed_evidence_sha256,
+    accepted_layers_sha256: bindings.accepted_layers_sha256,
     verdict: review.verdict,
     review_sha256: digest(review),
     review,
@@ -203,7 +226,7 @@ export function validateIfsReview(input: {
 }
 
 /** Reformatting the same judgment may fix references, routing and absent fields. */
-export function ifsReviewCorrectionIssues(previous: JsonObject, next: JsonObject): ValidationIssue[] {
+export function sourceReviewCorrectionIssues(previous: JsonObject, next: JsonObject): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const priorIssues = rows(previous.issues);
   const nextIssues = rows(next.issues);
@@ -216,6 +239,10 @@ export function ifsReviewCorrectionIssues(previous: JsonObject, next: JsonObject
     const preserves = (row: JsonObject) => fields.every(field => !nonempty(prior[field]) || row[field] === prior[field]);
     const match = nonempty(prior.id) ? byId.get(prior.id) : nextIssues.find(preserves);
     if (!match || !preserves(match)) issues.push(lostCriticism("$.issues"));
+    const correctedLayers = new Set(rows(match?.layer_references).map(ref => ref.report_type));
+    if (match && rows(prior.layer_references).some(ref => !correctedLayers.has(ref.report_type))) {
+      issues.push(lostCriticism("$.issues.layer_references"));
+    }
   }
   for (const dimension of DIMENSIONS) {
     if (priorQuality?.[dimension] === "revise" && nextQuality?.[dimension] !== "revise") {
@@ -232,7 +259,7 @@ export function ifsReviewCorrectionIssues(previous: JsonObject, next: JsonObject
 }
 
 /** Project manuscript-owned concerns and selected answers, without the graph or reviewer's proof commentary. */
-export function ifsRepairBrief(review: JsonObject, artifact: Pwrp71ReportArtifact, canonicalSource: JsonObject): JsonObject {
+export function sourceRepairBrief(review: JsonObject, artifact: Pwrp71ReportArtifact, canonicalSource: JsonObject): JsonObject {
   const anchors = new Map(rows(object(artifact.source_annotation)?.anchors).map(anchor => [anchor.anchor_id, anchor.text]));
   const context = object(canonicalSource.authored_question_context);
   const answers = new Map(rows(context?.observations).map(answer => [answer.evidence_id, answer]));

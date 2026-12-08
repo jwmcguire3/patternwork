@@ -136,18 +136,16 @@ test("offline runner uses the production report/review loop and keeps output exp
     assert.ok(run.results.every((result) => result.usage?.status === "mock"));
     assert.equal(run.totalReportedCostMicros, 0);
     const attempts = await readPwrp71QualificationAttempts(run);
-    assert.equal(attempts.length, 27, "IFS uses three source stages; the other four reports each use six guarded stages");
+    assert.equal(attempts.length, 15, "every lens uses manuscript, annotation, and full-source review");
     assert.equal(attempts.filter(attempt => attempt.reviewReceipt).length, 5, "every accepted report has an exact-draft review receipt");
     assert.ok(attempts.every(attempt => attempt.status === "completed" && attempt.usageStatus === "mock" && attempt.usage?.costMicros === 0 && attempt.usage.model === "offline/mock"));
     for (const reportType of run.selectedReports) {
       const schemas = attempts.map(attempt => attempt.request.schemaName).filter(schema => schema.startsWith(`patternwork_${reportType.toLowerCase()}_`));
-      assert.deepEqual(schemas, reportType === "IFS"
-        ? ["manuscript_1", "annotation_1", "source_review_1"].map(stage => `patternwork_ifs_pwrp71_${stage}`)
-        : ["formulation_7", "boundary_1", "presentation_2", "boundary_1", "narrative_4", "review_candidate_9"].map(stage => `patternwork_${reportType.toLowerCase()}_pwrp71_${stage}`));
+      assert.deepEqual(schemas, ["manuscript_2", "annotation_2", "source_review_2"].map(stage => `patternwork_${reportType.toLowerCase()}_pwrp71_${stage}`));
     }
-    assert.equal(attempts.filter(attempt => attempt.formulationReceipt).length, 4);
-    assert.equal(attempts.filter(attempt => attempt.presentationReceipt).length, 4);
-    assert.equal(attempts.filter(attempt => attempt.sourceAnnotationReceipt).length, 1);
+    assert.equal(attempts.filter(attempt => attempt.formulationReceipt).length, 0);
+    assert.equal(attempts.filter(attempt => attempt.presentationReceipt).length, 0);
+    assert.equal(attempts.filter(attempt => attempt.sourceAnnotationReceipt).length, 5);
   });
 });
 
@@ -178,7 +176,7 @@ test("v3 runner selects only router replay packets and blocks reports without a 
       assert.match(deepening?.failure?.message ?? "", /not eligible for IFS/u);
       assert.ok(deepening?.validationIssues?.some((issue) => issue.code === "route_replay_stage_packet_mismatch"));
       const attempts = await readPwrp71QualificationAttempts(run);
-      assert.equal(attempts.length, 6, "only the eligible MAP report reaches the complete guarded pipeline");
+      assert.equal(attempts.length, 3, "only the eligible MAP report reaches the source-authored pipeline");
       assert.ok(attempts.every(attempt => attempt.request.schemaName.startsWith("patternwork_map_")));
     });
   } finally { await removeWorkspaceTestRoot(parent); }

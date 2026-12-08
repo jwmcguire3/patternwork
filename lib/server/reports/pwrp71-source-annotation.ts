@@ -1,41 +1,43 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import { createHash } from "node:crypto";
-import type { JsonObject, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
+import type { JsonObject, ReportType, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
 import { assertNoRespondentClassification, assertNoRespondentFullNameInGeneratedDraft, assertNoRespondentIdentityFields } from "./content-boundary.ts";
 import { CLAIM_GRAPH_VERSION } from "./pwrp71-claim-graph.ts";
 import { canonical, claimClosure, digest, narrativeLeakage, plain, rows, type Row } from "./pwrp71-formulation-core.ts";
 import { FORMULATION_COMPILER, compileFormulation, formulationAuthoringSchema } from "./pwrp71-formulation-compiler.ts";
 import { constrainPwrp71ReferenceSchema } from "./pwrp71-reference-schema.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
+import { sourceStagePrompt } from "./pwrp71-source-prompts.ts";
+import { acceptedLayerBindings, sourceGraphLensIssues, sourceLayerIssues, type AcceptedSourceLayers } from "./pwrp71-source-layers.ts";
 import { validatePwrp71ReportDraft, type Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 
-const ANNOTATION_CONTRACT = "PWRP-IFS-SOURCE-ANNOTATION-1";
+const ANNOTATION_CONTRACT = "PWRP-SOURCE-ANNOTATION-2";
 const graphFields = ["claims", "name_registry", "relationships", "exile_assessments"] as const;
 
-export const IFS_MANUSCRIPT_SCHEMA: JsonObject = {
+export const SOURCE_MANUSCRIPT_SCHEMA: JsonObject = {
   type: "object",
   additionalProperties: false,
   properties: { manuscript: { type: "string", minLength: 1 } },
   required: ["manuscript"],
 };
 
-export interface IfsManuscriptAnchor extends JsonObject {
+export interface SourceManuscriptAnchor extends JsonObject {
   anchor_id: string;
   kind: "title" | "heading" | "paragraph";
   section_id: string | null;
   text: string;
 }
 
-interface IfsManuscriptSection extends JsonObject {
+interface SourceManuscriptSection extends JsonObject {
   id: string;
   heading: string;
   text: string;
 }
 
-interface IfsManuscript {
+interface SourceManuscript {
   title: string;
-  sections: IfsManuscriptSection[];
-  anchors: IfsManuscriptAnchor[];
+  sections: SourceManuscriptSection[];
+  anchors: SourceManuscriptAnchor[];
 }
 
 function issue(code: string, path: string, message: string): ValidationIssue {
@@ -47,17 +49,17 @@ function markdownHeading(text: string): string {
 }
 
 /** Extract locations without rewriting any of the authored Markdown. */
-export function parseIfsManuscript(markdown: unknown): ValidationResult<IfsManuscript> {
-  const invalid = (message: string): ValidationResult<IfsManuscript> => ({
-    ok: false, issues: [issue("ifs_manuscript_format", "$.manuscript", message)],
+export function parseSourceManuscript(markdown: unknown): ValidationResult<SourceManuscript> {
+  const invalid = (message: string): ValidationResult<SourceManuscript> => ({
+    ok: false, issues: [issue("source_manuscript_format", "$.manuscript", message)],
   });
   if (typeof markdown !== "string") return invalid("Return the finished manuscript as a Markdown string.");
   const lines = [...markdown.matchAll(/([^\r\n]*)(?:\r\n|\n|\r|$)/gu)];
   const title = markdownHeading(lines[0]?.[1].match(/^#[ \t]+(.+)$/u)?.[1] ?? "");
   if (!title) return invalid("Begin the manuscript with one level-one title.");
 
-  const anchors: IfsManuscriptAnchor[] = [{ anchor_id: "title", kind: "title", section_id: null, text: title }];
-  const sections: IfsManuscriptSection[] = [];
+  const anchors: SourceManuscriptAnchor[] = [{ anchor_id: "title", kind: "title", section_id: null, text: title }];
+  const sections: SourceManuscriptSection[] = [];
   let sectionNumber = 0;
   let paragraphNumber = 0;
   let heading = "";
@@ -103,9 +105,22 @@ export function parseIfsManuscript(markdown: unknown): ValidationResult<IfsManus
   return leakage.length ? { ok: false, issues: leakage } : { ok: true, issues: [], value: { title, sections, anchors } };
 }
 
-export function ifsAnnotationAuthoringSchema(formulationSchema: JsonObject, packet: JsonObject, anchors?: readonly IfsManuscriptAnchor[]): JsonObject {
+export function sourceAnnotationAuthoringSchema(formulationSchema: JsonObject, packet: JsonObject, reportType: ReportType, anchors?: readonly SourceManuscriptAnchor[], acceptedLayers: AcceptedSourceLayers = {}): JsonObject {
   const authoring = formulationAuthoringSchema(constrainPwrp71ReferenceSchema(formulationSchema, packet));
   const fields = Object.fromEntries(graphFields.map(field => [field, authoring.properties[field]]));
+  if (reportType === "SYNTHESIS") {
+    const reference = structuredClone(authoring.properties.layer_references);
+    reference.items = { anyOf: Object.entries(acceptedLayers).filter(([, draft]) => rows(draft.claims).length).map(([layer, draft]) => ({
+      type: "object", additionalProperties: false,
+      properties: {
+        report_type: { const: layer },
+        claim_ids: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: rows(draft.claims).map(claim => claim.id) } },
+      }, required: ["report_type", "claim_ids"],
+    })) };
+    // An absent source set is rejected before dispatch; still produce a valid schema for inspection.
+    if (!Object.values(acceptedLayers).some(draft => rows(draft.claims).length)) { reference.items = structuredClone(authoring.properties.layer_references.items); reference.maxItems = 0; }
+    fields.layer_references = reference;
+  }
   fields.name_registry.items.properties.author_generated = { const: true };
   const sequenceReferences = fields.claims.items.properties.sequence_edge_ids;
   const edgeIds = rows(packet.sequence_edges).map(edge => edge.id);
@@ -131,23 +146,25 @@ export function ifsAnnotationAuthoringSchema(formulationSchema: JsonObject, pack
         },
       },
     },
-    required: [...graphFields, "passage_links"],
+    required: [...Object.keys(fields), "passage_links"],
   };
 }
 
-export function annotationRulesDigest(source: Pwrp71SourcePackage): string {
+export function annotationRulesDigest(source: Pwrp71SourcePackage, reportType: ReportType): string {
   return digest({
     contract: ANNOTATION_CONTRACT,
     compiler: FORMULATION_COMPILER,
     claim_graph: CLAIM_GRAPH_VERSION,
     projection: "relationship-premise-closure-1",
-    prompt: source.prompts.ifsAnnotation,
+    report_type: reportType,
+    prompt: sourceStagePrompt(source, reportType, "annotation"),
     schema: source.schemas.reportFormulation,
   });
 }
 
 function projectAnnotationGraph(compiled: Row): Row {
   const graph = Object.fromEntries([...graphFields, "passage_links"].map(field => [field, compiled[field]]));
+  if (Object.hasOwn(compiled, "layer_references")) graph.layer_references = compiled.layer_references;
   const claimKinds = new Map(rows(graph.claims).map(claim => [claim.id, claim.kind]));
   const relationships = rows(graph.relationships).map(relationship => {
     const claimIds: string[] = relationship.claim_ids;
@@ -164,7 +181,7 @@ function projectAnnotationGraph(compiled: Row): Row {
   return { ...graph, relationships };
 }
 
-function annotationGraphIssues(graph: Row, manuscript: string, anchors: IfsManuscriptAnchor[]): ValidationIssue[] {
+function annotationGraphIssues(graph: Row, manuscript: string, anchors: SourceManuscriptAnchor[]): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const claims = new Map(rows(graph.claims).map(claim => [claim.id, claim]));
   const names = new Map(rows(graph.name_registry).map(name => [name.name_id, name]));
@@ -224,7 +241,8 @@ function manuscriptSha256(manuscript: string): string {
 }
 
 /** Compile source references for review and synthesis. Reference closure cannot establish semantic warrant. */
-export function compileIfsAnnotation(input: {
+export function compileSourceAnnotation(input: {
+  reportType: ReportType;
   manuscript: string;
   authored: unknown;
   attemptId: string;
@@ -232,15 +250,18 @@ export function compileIfsAnnotation(input: {
   packet: JsonObject;
   source: Pwrp71SourcePackage;
   annotationRulesSha256: string;
+  acceptedLayers?: AcceptedSourceLayers;
 }): ValidationResult<Pwrp71ReportArtifact> {
-  const { manuscript, authored, attemptId, authorAttemptId, packet, source, annotationRulesSha256 } = input;
-  const parsed = parseIfsManuscript(manuscript);
+  const { reportType, manuscript, authored, attemptId, authorAttemptId, packet, source, annotationRulesSha256, acceptedLayers = {} } = input;
+  const layerIssues = sourceLayerIssues(reportType, acceptedLayers, packet, source);
+  if (layerIssues.length) return { ok: false, issues: layerIssues };
+  const parsed = parseSourceManuscript(manuscript);
   if (!parsed.ok) return parsed;
   const { title, sections, anchors } = parsed.value;
   if (typeof attemptId !== "string" || !attemptId.trim() || typeof authorAttemptId !== "string" || !authorAttemptId.trim() || attemptId === authorAttemptId) {
     return { ok: false, issues: [issue("annotation_attempts", "$.source_annotation", "The annotation and author must bind to distinct, recorded provider attempts.")] };
   }
-  if (annotationRulesSha256 !== annotationRulesDigest(source)) {
+  if (annotationRulesSha256 !== annotationRulesDigest(source, reportType)) {
     return { ok: false, issues: [issue("annotation_rules_binding", "$.source_annotation.binding.annotation_rules_sha256", "The annotation must use the current annotation rules.")] };
   }
 
@@ -254,7 +275,7 @@ export function compileIfsAnnotation(input: {
 
   let schema: JsonObject;
   try {
-    schema = ifsAnnotationAuthoringSchema(source.schemas.reportFormulation as JsonObject, packet, anchors);
+    schema = sourceAnnotationAuthoringSchema(source.schemas.reportFormulation as JsonObject, packet, reportType, anchors, acceptedLayers);
   } catch (error) {
     return { ok: false, issues: [issue("annotation_source_schema", "$.source_annotation", String(error))] };
   }
@@ -266,7 +287,7 @@ export function compileIfsAnnotation(input: {
   )) };
 
   const draftBinding = {
-    report_type: "IFS" as const,
+    report_type: reportType,
     report_release: source.policy.release,
     release_id: String(packet.release_id),
     snapshot_id: String(packet.snapshot_id),
@@ -275,12 +296,13 @@ export function compileIfsAnnotation(input: {
   const compiled = compileFormulation(plain(authored), packet, draftBinding);
   if (compiled.issues.length) return { ok: false, issues: compiled.issues };
   const graph = projectAnnotationGraph(compiled.value);
-  const problems = annotationGraphIssues(graph, manuscript, anchors);
+  const problems = [...annotationGraphIssues(graph, manuscript, anchors), ...sourceGraphLensIssues(graph, reportType, acceptedLayers)];
   if (problems.length) return { ok: false, issues: problems };
 
   const payload = {
     contract: ANNOTATION_CONTRACT,
-    binding: { ...draftBinding, source_manifest_sha256: source.manifestSha256, annotation_rules_sha256: annotationRulesSha256 },
+    binding: { ...draftBinding, source_manifest_sha256: source.manifestSha256, annotation_rules_sha256: annotationRulesSha256,
+      accepted_layer_bindings: acceptedLayerBindings(acceptedLayers), accepted_layers_sha256: digest(acceptedLayerBindings(acceptedLayers)) },
     manuscript_sha256: manuscriptSha256(manuscript),
     author_attempt_id: authorAttemptId,
     annotation_attempt_id: attemptId,
@@ -310,7 +332,7 @@ export function compileIfsAnnotation(input: {
       relationships: graph.relationships,
       reflection_questions: [],
     },
-    reportType: "IFS", snapshotId: draftBinding.snapshot_id, packet, source,
+    reportType, snapshotId: draftBinding.snapshot_id, packet, source,
   });
   if (!result.ok) return result;
   const { digests, ...base } = result.value;
@@ -318,14 +340,15 @@ export function compileIfsAnnotation(input: {
   return { ok: true, issues: [], value: { ...artifact, digests: { ...digests, artifact_sha256: digest(artifact) } } as unknown as Pwrp71ReportArtifact };
 }
 
-export function validateCurrentIfsAnnotation(value: unknown, packet: JsonObject, source: Pwrp71SourcePackage): ValidationResult<Pwrp71ReportArtifact> {
+export function validateCurrentSourceAnnotation(value: unknown, packet: JsonObject, source: Pwrp71SourcePackage, reportType: ReportType, acceptedLayers: AcceptedSourceLayers = {}): ValidationResult<Pwrp71ReportArtifact> {
   const artifact = plain(value);
   const draft = plain(artifact.draft);
   const annotation = plain(artifact.source_annotation);
   if (!annotation.contract || !Object.hasOwn(annotation, "authored")) {
-    return { ok: false, issues: [issue("missing_source_annotation", "$.source_annotation", "A current IFS artifact requires its source annotation envelope.")] };
+    return { ok: false, issues: [issue("missing_source_annotation", "$.source_annotation", "A current report requires its source annotation envelope.")] };
   }
-  const rebuilt = compileIfsAnnotation({
+  const rebuilt = compileSourceAnnotation({
+    reportType, acceptedLayers,
     manuscript: draft.manuscript,
     authored: annotation.authored,
     attemptId: annotation.annotation_attempt_id,

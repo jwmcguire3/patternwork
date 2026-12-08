@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 
 // Synthetic shape bindings for isolated graph/reference validation. These do not
-// represent a formulation, presentation, or writer admission accepted by a pipeline.
+// represent an annotation or manuscript accepted by the full pipeline.
 export const syntheticCompiledBindings = Object.freeze({
-  formulation_sha256: createHash("sha256").update("lowlevel-fixture:formulation").digest("hex"),
-  presentation_sha256: createHash("sha256").update("lowlevel-fixture:presentation").digest("hex"),
-  writer_admission_sha256: createHash("sha256").update("lowlevel-fixture:writer-admission").digest("hex"),
+  manuscript: "# Isolated graph fixture\n\n## Observed\n\nA reported response.\n",
+  source_annotation_sha256: createHash("sha256").update("lowlevel-fixture:annotation").digest("hex"),
 });

@@ -261,9 +261,8 @@ test("synthesis requires the exact bound layer set and validates every layer cla
   const value = await fixture();
   const observationId = (value.observation as Record<string, unknown>).id as string;
   const layerDraft = (reportType: "IFS" | "PV" | "ATT", evidenceId = observationId): JsonObject => ({
-    ...(reportType === 'IFS'
-      ? {manuscript: '# IFS report\n\n## Observed\n\nA reported response.\n', source_annotation_sha256: 'a'.repeat(64)}
-      : {formulation_sha256: 'f'.repeat(64), presentation_sha256: 'b'.repeat(64), writer_admission_sha256: 'c'.repeat(64)}),
+    manuscript: `# ${reportType} report\n\n## Observed\n\nA reported response.\n`,
+    source_annotation_sha256: 'a'.repeat(64),
     report_release: value.reportSource.policy.release,
     release_id: value.packet.release_id,
     snapshot_id: value.packet.snapshot_id,

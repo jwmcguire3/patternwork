@@ -1,6 +1,8 @@
 # Reporting development
 
-## Current IFS path and quality evidence
+## Current source-authored path and quality evidence
+
+V105 extends the active manuscript → private annotation → full-source review path to MAP, PV, ATT and SYNTHESIS. All five report types start from original answers, with brief instructions suited to their lens. Synthesis also receives exact accepted IFS/PV/ATT articles and minimal origin labels; its annotation and review bind the exact layer drafts and preserve their distinct identities. Old formulation, presentation and admission stages are no longer active generation requirements. The historical experiment notes below describe their own versions, not the current dispatch path. See `report-suite-v105-protocol.md` for the fresh suite and assessment criteria. Implementation checks alone do not establish the new reports' prose quality.
 
 The report-quality decision record and compact experiment/stop-history map are at the top of `RECOVERY_STATUS.md`. Read that map before designing another trial; the history includes rejected readable-questionnaire, organizing-unit, qualified-example and plain-manuscript experiments that are easy to miss when reading only recent comparisons.
 

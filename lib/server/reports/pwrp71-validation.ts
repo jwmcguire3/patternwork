@@ -105,7 +105,7 @@ function validateReaderTextDoesNotExposeOccurrenceIds(draft: Record<string, unkn
 }
 
 function validateManuscriptDoesNotExposeSourceIds(draft: Pwrp71ReportDraft, packet: Record<string, unknown>, issues: ValidationIssue[]): void {
-  if (draft.report_type !== "IFS" || typeof draft.manuscript !== "string") return;
+  if (typeof draft.manuscript !== "string") return;
   const identifiers = [
     packet.snapshot_id, packet.packet_id,
     ...rows(packet.observations).flatMap(row => [row.id, row.response_id, row.administration_id]),

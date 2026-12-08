@@ -4,8 +4,8 @@ import { PWQE51_RELEASE_IDENTITY } from "../../lib/question-engine/pwqe51-source
 import type { JsonObject } from "../../lib/question-engine/types.ts";
 import { digest } from "../../lib/server/reports/pwrp71-formulation-core.ts";
 import { preparePwrp71Review, validatePwrp71Review } from "../../lib/server/reports/pwrp71-review.ts";
-import { annotationRulesDigest, compileIfsAnnotation } from "../../lib/server/reports/pwrp71-source-annotation.ts";
-import { ifsRepairBrief, ifsReviewCorrectionIssues } from "../../lib/server/reports/pwrp71-source-review.ts";
+import { annotationRulesDigest, compileSourceAnnotation } from "../../lib/server/reports/pwrp71-source-annotation.ts";
+import { sourceRepairBrief, sourceReviewCorrectionIssues } from "../../lib/server/reports/pwrp71-source-review.ts";
 import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 
 const manuscript = "# A moment at work\n\n## Time to pause\n\nYou called this the Pause.\n";
@@ -52,7 +52,7 @@ async function fixture() {
 }
 
 function compile(input: Awaited<ReturnType<typeof fixture>>, authored = annotation(), attemptId = "annotator-1", text = manuscript) {
-  const result = compileIfsAnnotation({ ...input, manuscript: text, authored, attemptId, authorAttemptId: "writer-1", annotationRulesSha256: annotationRulesDigest(input.source) });
+  const result = compileSourceAnnotation({ reportType: "IFS", ...input, manuscript: text, authored, attemptId, authorAttemptId: "writer-1", annotationRulesSha256: annotationRulesDigest(input.source, "IFS") });
   assert.equal(result.ok, true, JSON.stringify(result.issues));
   if (!result.ok) throw new Error("Invalid annotation fixture.");
   return result.value;
@@ -85,10 +85,10 @@ test("review requires real locations and preserves criticism through formatting 
   const badReferences = { ...revision, issues: [{ ...criticism, anchor_ids: ["unknown-passage"], evidence_ids: ["unknown-answer"] }] };
   assert.equal(check(badReferences).ok, false);
   assert.equal(check(revision).ok, true);
-  assert.deepEqual(ifsReviewCorrectionIssues(badReferences, revision), []);
-  assert.ok(ifsReviewCorrectionIssues(badReferences, acceptance).some(row => row.code === "review_correction_cannot_accept"));
+  assert.deepEqual(sourceReviewCorrectionIssues(badReferences, revision), []);
+  assert.ok(sourceReviewCorrectionIssues(badReferences, acceptance).some(row => row.code === "review_correction_cannot_accept"));
   const sameIdDifferentCriticism = { ...revision, issues: [{ ...criticism, problem: "A different objection." }] };
-  assert.ok(ifsReviewCorrectionIssues(badReferences, sameIdDifferentCriticism).some(row => row.code === "review_criticism_lost"));
+  assert.ok(sourceReviewCorrectionIssues(badReferences, sameIdDifferentCriticism).some(row => row.code === "review_criticism_lost"));
   const omitted = { ...revision, issues: [{ ...criticism, category: "omission", anchor_ids: [] }] };
   assert.equal(check(omitted).ok, true);
   assert.equal(check({ ...omitted, issues: [{ ...omitted.issues[0], evidence_ids: [] }] }).ok, false);
@@ -97,7 +97,7 @@ test("review requires real locations and preserves criticism through formatting 
 test("writer brief projects exact prose and answer meaning without annotation details", async () => {
   const input = await fixture();
   const artifact = compile(input);
-  const brief = ifsRepairBrief(revision, artifact, input.canonicalSource);
+  const brief = sourceRepairBrief(revision, artifact, input.canonicalSource);
   assert.deepEqual(brief, { problems: [{ passages: ["You called this the Pause."], problem: criticism.problem, reader_impact: criticism.reader_impact, requested_change: criticism.requested_change,
     answer_excerpts: [{ question: "What did you expect at the time?", answer: "I expected room to pause.", context: "work", basis: "remembered_expectation", kind: "expectation" }] }] });
 });

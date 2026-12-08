@@ -9,8 +9,8 @@ import { CLAIM_GRAPH_VERSION } from "../../lib/server/reports/pwrp71-claim-graph
 import { digest } from "../../lib/server/reports/pwrp71-formulation-core.ts";
 import { buildPwrp71AuthoredQuestionContext } from "../../lib/server/reports/pwrp71-question-context.ts";
 import { PWRP71_PRODUCT_FRAME } from "../../lib/server/reports/pwrp71-render.ts";
-import { annotationRulesDigest, compileIfsAnnotation, parseIfsManuscript } from "../../lib/server/reports/pwrp71-source-annotation.ts";
-import { buildIfsAnswerRecord } from "../../lib/server/reports/pwrp71-source-record.ts";
+import { annotationRulesDigest, compileSourceAnnotation, parseSourceManuscript } from "../../lib/server/reports/pwrp71-source-annotation.ts";
+import { buildSourceAnswerRecord } from "../../lib/server/reports/pwrp71-source-record.ts";
 import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 import { validatePwrp71ReportDraft } from "../../lib/server/reports/pwrp71-validation.ts";
 
@@ -86,8 +86,8 @@ async function fixture() {
 test("IFS answer record preserves exact authored context, comparison, selections, and response links", async () => {
   const { packet, context, prep, delayed } = await fixture();
   const originalPacket = structuredClone(packet);
-  const record = buildIfsAnswerRecord(packet, context);
-  assert.deepEqual(buildIfsAnswerRecord(packet, context), record);
+  const record = buildSourceAnswerRecord(packet, context);
+  assert.deepEqual(buildSourceAnswerRecord(packet, context), record);
   assert.deepEqual(packet, originalPacket);
   assert.doesNotMatch(JSON.stringify(record), /private-|prefer_not|interpretation_rule|candidate_signals/u);
   const situations = record.situations as JsonObject[];
@@ -131,7 +131,7 @@ test("D58 binds the exact previously displayed trigger within the ordered compar
     const inputs = { ...body, observations: [...earlierAnswers, ...priorConcerns, comparison, nextConcern], sequence_edges: [], target_resolutions: targetResolutions };
     const currentPacket = { ...inputs, content_sha256: digest(inputs) };
     const context = buildPwrp71AuthoredQuestionContext(currentPacket, questionSource);
-    return buildIfsAnswerRecord(currentPacket, context);
+    return buildSourceAnswerRecord(currentPacket, context);
   }
   function links(record: JsonObject): JsonObject {
     return (record.situations as JsonObject[]).flatMap(situation => situation.answers as JsonObject[])
@@ -168,22 +168,22 @@ async function annotationFixture() {
     relationships: [], exile_assessments: [], passage_links: [{ anchor_id: "paragraph-1", claim_ids: [claim.id] }],
   };
   const compile = {
-    manuscript, authored, source, packet, attemptId: "annotation-attempt", authorAttemptId: "author-attempt",
-    annotationRulesSha256: annotationRulesDigest(source),
+    reportType: "IFS" as const, manuscript, authored, source, packet, attemptId: "annotation-attempt", authorAttemptId: "author-attempt",
+    annotationRulesSha256: annotationRulesDigest(source, "IFS"),
   };
   return { compile, authored, source, packet, prep };
 }
 
 test("IFS annotation closes references and anchors without altering the exact article", async () => {
   const { compile, authored, source, packet, prep } = await annotationFixture();
-  const parsed = parseIfsManuscript(manuscript);
+  const parsed = parseSourceManuscript(manuscript);
   assert.equal(parsed.ok, true);
   if (!parsed.ok) return;
   assert.deepEqual(parsed.value.anchors.map(anchor => [anchor.anchor_id, anchor.section_id]), [
     ["title", null], ["paragraph-1", "section-0"], ["heading-1", "section-1"], ["paragraph-2", "section-1"],
   ]);
   assert.equal(parsed.value.sections[0].text, "You rehearsed what you would say.  \r\nOne sentence at a time.");
-  const artifact = compileIfsAnnotation(compile);
+  const artifact = compileSourceAnnotation(compile);
   assert.equal(artifact.ok, true, JSON.stringify(artifact.issues));
   if (!artifact.ok) return;
   assert.equal(artifact.value.draft.manuscript, manuscript);
@@ -242,7 +242,7 @@ test("IFS projects redundant reported relationship premises through the interpre
   const { evidenceId, ...input } = await relationshipAnnotationFixture();
   const { authored, packet, source } = input;
   const original = structuredClone(authored);
-  const artifact = compileIfsAnnotation(input);
+  const artifact = compileSourceAnnotation(input);
   assert.equal(artifact.ok, true, JSON.stringify(artifact.issues));
   if (!artifact.ok) return;
   const annotation = artifact.value.source_annotation as JsonObject;
@@ -270,7 +270,7 @@ test("IFS projects redundant reported relationship premises through the interpre
     contract: "PWRP-IFS-SOURCE-ANNOTATION-1", compiler: FORMULATION_COMPILER, claim_graph: CLAIM_GRAPH_VERSION,
     prompt: source.prompts.ifsAnnotation, schema: source.schemas.reportFormulation,
   });
-  assert.equal(compileIfsAnnotation({ ...input, annotationRulesSha256: priorRules }).issues[0]?.code, "annotation_rules_binding");
+  assert.equal(compileSourceAnnotation({ ...input, annotationRulesSha256: priorRules }).issues[0]?.code, "annotation_rules_binding");
 });
 
 test("IFS still rejects relationship links without eligible interpretation support", async () => {
@@ -285,17 +285,17 @@ test("IFS still rejects relationship links without eligible interpretation suppo
     ...[unrelated.id, open.id, unassessed.id, "unknown"].map(id => [report.id, interpretation.id, id]),
   ]) {
     const relationships = [{ ...input.authored.relationships[0], claim_ids: claimIds }];
-    const rejected = compileIfsAnnotation({ ...input, authored: { ...input.authored, claims, relationships } });
+    const rejected = compileSourceAnnotation({ ...input, authored: { ...input.authored, claims, relationships } });
     assert.deepEqual(rejected.issues.map(issue => issue.code), ["relationship_claim"], claimIds.join(", "));
   }
 
   const cycle = { ...report, depends_on_claim_ids: [interpretation.id] };
-  assert.ok(compileIfsAnnotation({
+  assert.ok(compileSourceAnnotation({
     ...input, authored: { ...input.authored, claims: [cycle, premise, interpretation] },
   }).issues.some(issue => issue.code === "compiler_dependency_unresolved"));
   const { content_sha256: _previousDigest, ...packet } = input.packet;
   const stalePacket = { ...packet, invalidated_response_ids: [(packet.observations as JsonObject[])[0].response_id] };
-  assert.ok(compileIfsAnnotation({
+  assert.ok(compileSourceAnnotation({
     ...input, packet: { ...stalePacket, content_sha256: digest(stalePacket) },
   }).issues.some(issue => issue.code === "stale_observation"));
 });
@@ -305,7 +305,7 @@ test("IFS takeover still needs an interpreted handoff and a reported before edge
   const [report, premise, interpretation] = input.authored.claims;
   const relationships = [{ ...input.authored.relationships[0], relation: "takes_over_from" }];
   const reportedHandoff = { ...report, constructs: ["handoff"] };
-  const unsupported = compileIfsAnnotation({
+  const unsupported = compileSourceAnnotation({
     ...input, authored: { ...input.authored, relationships, claims: [reportedHandoff, premise, interpretation] },
   });
   assert.deepEqual(unsupported.issues.map(issue => issue.code), ["relationship_handoff"]);
@@ -313,18 +313,18 @@ test("IFS takeover still needs an interpreted handoff and a reported before edge
   const [sequence] = input.packet.sequence_edges as JsonObject[];
   const interpretedHandoff = { ...interpretation, constructs: ["handoff"], sequence_edge_ids: [sequence.id] };
   const authored = { ...input.authored, relationships, claims: [report, premise, interpretedHandoff] };
-  const unsequenced = compileIfsAnnotation({ ...input, authored });
+  const unsequenced = compileSourceAnnotation({ ...input, authored });
   assert.deepEqual(unsequenced.issues.map(issue => issue.code), ["handoff_sequence"]);
 
   const { content_sha256: _previousDigest, ...packet } = input.packet;
   const sequencedPacket = { ...packet, sequence_edges: [{ ...sequence, relation: "before" }] };
-  const sequenced = compileIfsAnnotation({ ...input, authored, packet: { ...sequencedPacket, content_sha256: digest(sequencedPacket) } });
+  const sequenced = compileSourceAnnotation({ ...input, authored, packet: { ...sequencedPacket, content_sha256: digest(sequencedPacket) } });
   assert.equal(sequenced.ok, true, JSON.stringify(sequenced.issues));
 });
 
 test("IFS rejects changed article, annotations, labels, and references even when outer metadata is rehashed", async () => {
   const { compile, authored, source, packet, prep } = await annotationFixture();
-  const artifact = compileIfsAnnotation(compile);
+  const artifact = compileSourceAnnotation(compile);
   assert.equal(artifact.ok, true, JSON.stringify(artifact.issues));
   if (!artifact.ok) return;
   const check = (value: unknown) => validateCurrentPwrp71Artifact({ value, reportType: "IFS", snapshotId: String(packet.snapshot_id), packet, source });
@@ -339,14 +339,14 @@ test("IFS rejects changed article, annotations, labels, and references even when
   annotation.content_sha256 = digest(body);
   assert.equal(check(alteredAnnotation).issues[0]?.code, "annotation_integrity");
   const invalidAnchor = { ...authored, passage_links: [{ anchor_id: "paragraph-300", claim_ids: ["rehearsal"] }] };
-  assert.equal(compileIfsAnnotation({ ...compile, authored: invalidAnchor }).ok, false);
+  assert.equal(compileSourceAnnotation({ ...compile, authored: invalidAnchor }).ok, false);
   const invalidClaim = { ...authored, passage_links: [{ anchor_id: "paragraph-1", claim_ids: ["invented"] }] };
-  assert.equal(compileIfsAnnotation({ ...compile, authored: invalidClaim }).issues[0]?.code, "annotation_passage_claim");
+  assert.equal(compileSourceAnnotation({ ...compile, authored: invalidClaim }).issues[0]?.code, "annotation_passage_claim");
   const invalidSource = { ...authored, claims: [{ ...authored.claims[0], direct_evidence_ids: ["invented"] }] };
-  assert.equal(compileIfsAnnotation({ ...compile, authored: invalidSource }).ok, false);
+  assert.equal(compileSourceAnnotation({ ...compile, authored: invalidSource }).ok, false);
   const invalidLabel = { ...authored, name_registry: [{ ...authored.name_registry[0], name: "Invented Label" }] };
-  assert.equal(compileIfsAnnotation({ ...compile, authored: invalidLabel }).issues[0]?.code, "annotation_label");
-  assert.equal(compileIfsAnnotation({ ...compile, attemptId: compile.authorAttemptId }).issues[0]?.code, "annotation_attempts");
-  assert.equal(compileIfsAnnotation({ ...compile, annotationRulesSha256: "b".repeat(64) }).issues[0]?.code, "annotation_rules_binding");
-  assert.equal(compileIfsAnnotation({ ...compile, manuscript: manuscript + `You recorded ${prep.id}.` }).issues[0]?.code, "reader_internal_source_id");
+  assert.equal(compileSourceAnnotation({ ...compile, authored: invalidLabel }).issues[0]?.code, "annotation_label");
+  assert.equal(compileSourceAnnotation({ ...compile, attemptId: compile.authorAttemptId }).issues[0]?.code, "annotation_attempts");
+  assert.equal(compileSourceAnnotation({ ...compile, annotationRulesSha256: "b".repeat(64) }).issues[0]?.code, "annotation_rules_binding");
+  assert.equal(compileSourceAnnotation({ ...compile, manuscript: manuscript + `You recorded ${prep.id}.` }).issues[0]?.code, "reader_internal_source_id");
 });

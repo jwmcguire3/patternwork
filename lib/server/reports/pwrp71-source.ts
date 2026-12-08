@@ -8,7 +8,7 @@ import { PWQE51_RELEASE_IDENTITY } from "../../question-engine/pwqe51-source.ts"
 
 export const PWRP71_SOURCE_DIRECTORY = "reporting" as const;
 export const PWRP71_RELEASE_MANIFEST_PATH = `${PWRP71_SOURCE_DIRECTORY}/contracts/report_release_manifest.json` as const;
-export const PWRP71_RELEASE_MANIFEST_SHA256 = "23f7e159d91c6f926fcc3084785d4047c2c27c3765f0fefa0fafcf64a99b95fa" as const;
+export const PWRP71_RELEASE_MANIFEST_SHA256 = "4e0a66d8f8693db8d03efdf2a908ba7deaf0397fd404b3cef7749754e793d74b" as const;
 
 export const PWRP71_PROMPT_FILES = {
   shared: "prompts/00_SHARED_REPORT_PROMPT_v7.md",
@@ -26,6 +26,8 @@ export const PWRP71_PROMPT_FILES = {
   ifsAuthor: "prompts/12_IFS_AUTHOR_PROMPT.md",
   ifsAnnotation: "prompts/13_IFS_ANNOTATION_PROMPT.md",
   ifsSourceReviewer: "prompts/14_IFS_SOURCE_REVIEW_PROMPT.md",
+  sourceAnnotation: "prompts/15_SOURCE_ANNOTATION_PROMPT.md",
+  sourceReviewer: "prompts/16_SOURCE_REVIEW_PROMPT.md",
 } as const;
 
 export type Pwrp71PromptKey = keyof typeof PWRP71_PROMPT_FILES;
@@ -58,7 +60,7 @@ export interface Pwrp71ReportPolicy {
   readonly repair_prompt: string;
   readonly draft_schema: string;
   readonly review_schema: string;
-  readonly ifs_pipeline: {
+  readonly source_pipeline: {
     readonly semantic_revision_limit: 1 | 2;
   };
   readonly provider_data_handling: {
@@ -221,7 +223,7 @@ async function loadPackage(workspaceRoot: string): Promise<Pwrp71SourcePackage> 
     readJson<JsonSchema>(workspaceRoot, PRESENTATION_SCHEMA_FILE),
     readFile(path.join(workspaceRoot, PWRP71_SOURCE_DIRECTORY, "contracts/CONSTRUCT_GUIDE.md"), "utf8"),
   ]);
-  if (policy.prompt_composition !== "ifs_source_authorship_other_lenses_formulation_first"
+  if (policy.prompt_composition !== "source_authorship_all_lenses"
     || policy.release !== integrity.value.report_release
     || policy.shared_prompt !== PWRP71_PROMPT_FILES.shared
     || policy.voice_companion_prompt !== PWRP71_PROMPT_FILES.voiceCompanion

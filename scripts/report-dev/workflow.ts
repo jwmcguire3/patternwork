@@ -671,7 +671,7 @@ export async function loadPwrp71RecoverySeed(input:RecoverySource & {
 
 export async function runReportBatch(options:RunReportBatchOptions) {
  const {assessment,types,questionSource,reportSource,directory,mode}=options;
- if(!["prepare","generate"].includes(mode))throw new Error("Legacy recovery modes are read-only under formulation-first. Generate afresh or use --formulation with a current saved assessment.");
+ if(!["prepare","generate"].includes(mode))throw new Error("Legacy recovery modes are read-only under source authorship. Generate afresh from the current saved assessment.");
  if(options.formulationSeed&&(mode!=="generate"||types.length!==1))throw new Error("Formulation reuse requires one report and generate mode.");
  const privacyIdentityContext=options.privacyIdentityContext??(options.testTransport?REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT:undefined);
  if(mode!=="prepare"&&!options.testTransport
@@ -760,14 +760,10 @@ export async function runReportBatch(options:RunReportBatchOptions) {
    const artifact=outcome.value.artifact as Pwrp71ReportArtifact;
    const receipt=events.filter(e=>e.type==="review_receipt").at(-1)?.receipt as JsonObject|undefined;
    const review=receipt?.review;
-   const validated=validatePwrp71Review({value:review,artifact,packet,source:reportSource,acceptedLayers:layers});
+   const validated=validatePwrp71Review({value:review,artifact,packet,source:reportSource,...(type==="SYNTHESIS"?{acceptedLayers:layers}:{})});
    if(!validated.ok||validated.value.verdict!=="accept") throw new Error("Generated artifact lacks a current accepted review receipt.");
    await writeImmutableJson(path.join(sub,"artifact.json"),artifact);
-   if(type==='IFS') await writeImmutableJson(path.join(sub,"source-annotation.json"),artifact.source_annotation);
-   else {
-    await writeImmutableJson(path.join(sub,"formulation.json"),artifact.formulation);
-    await writeImmutableJson(path.join(sub,"presentation.json"),artifact.presentation);
-   }
+   await writeImmutableJson(path.join(sub,"source-annotation.json"),artifact.source_annotation);
    await writeImmutableJson(path.join(sub,"review.json"),review);
    const markdown=artifact.report_markdown;
    // JSON is the authoritative immutable record; Markdown is its byte-identical projection.

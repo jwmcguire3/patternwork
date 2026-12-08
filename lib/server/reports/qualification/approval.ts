@@ -241,7 +241,7 @@ function approvalBlockers(run: Pwrp71QualificationRun, fixtures: Pwrp71Qualifica
   if (missingProfiles.length) blockers.push(`Full fixture coverage is incomplete; missing profiles: ${missingProfiles.join(", ")}.`);
   const missingReports = REPORT_TYPES.filter((type) => !run.selectedReports.includes(type));
   if (missingReports.length) blockers.push(`Full five-report coverage is incomplete; missing reports: ${missingReports.join(", ")}.`);
-  if (fixtures.profiles.length !== 9 || fixtures.coverageCandidates.length !== 16) blockers.push("The full authored P01–P09 and candidate C01–C16 fixture set is unavailable.");
+  if (fixtures.profiles.length !== 9 || fixtures.coverageCandidates.length !== 16) blockers.push("The full authored P01â€“P09 and candidate C01â€“C16 fixture set is unavailable.");
   if (run.reservedUnknownCostMicros > 0) blockers.push("At least one provider attempt has unknown usage and remains reserved against the cost cap.");
   if (run.totalReportedCostMicros > run.costCapMicros) blockers.push("Reported cost exceeds the configured qualification cost cap.");
   return blockers;
@@ -367,9 +367,9 @@ async function inspectOutputs(input: {
         issues.push(`${key} no longer binds to its exact current source packet.`);
         continue;
       }
-      const acceptedLayers=Object.fromEntries(['IFS','PV','ATT'].flatMap(type=>{
+      const acceptedLayers=result.reportType==='SYNTHESIS'?Object.fromEntries(['IFS','PV','ATT'].flatMap(type=>{
         const layer=artifacts.get(`${result.profileId}:${type}`);return layer?[[type,layer.draft]]:[];
-      })) as Record<string,JsonObject>;
+      })) as Record<string,JsonObject>:undefined;
       const regenerated = validateCurrentPwrp71Artifact({
         value: artifact,
         reportType: result.reportType,
@@ -622,7 +622,7 @@ export async function validatePwrp71ApprovalAndBuildManifest(input: {
   const expectedProfiles = [...PROFILE_IDS].sort();
   const selectedProfiles = [...run.selectedProfiles].sort();
   if (expectedProfiles.length !== selectedProfiles.length || expectedProfiles.some((id, index) => id !== selectedProfiles[index])) {
-    throw new Pwrp71ApprovalError("Approval requires the complete source-pinned P01–P09 and C01–C16 fixture set.");
+    throw new Pwrp71ApprovalError("Approval requires the complete source-pinned P01â€“P09 and C01â€“C16 fixture set.");
   }
   if (REPORT_TYPES.length !== run.selectedReports.length || REPORT_TYPES.some((type) => !run.selectedReports.includes(type))) {
     throw new Pwrp71ApprovalError("Approval requires Mapping, IFS, PV, ATT, and same-profile Synthesis outputs.");

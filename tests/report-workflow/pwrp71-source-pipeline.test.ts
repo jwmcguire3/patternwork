@@ -3,7 +3,7 @@ import test from "node:test";
 import { PWQE51_RELEASE_IDENTITY } from "../../lib/question-engine/pwqe51-source.ts";
 import type { JsonObject } from "../../lib/question-engine/types.ts";
 import { digest } from "../../lib/server/reports/pwrp71-formulation-core.ts";
-import { runSourceAuthoredIfs, type IfsSourceCallMode, type IfsSourceResponse, type IfsSourceStage } from "../../lib/server/reports/pwrp71-source-pipeline.ts";
+import { runSourceAuthoredReport, type SourceCallMode, type SourceResponse, type SourceStage } from "../../lib/server/reports/pwrp71-source-pipeline.ts";
 import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 
 const original = "# A moment at work\r\n\r\n## Time to pause\r\n\r\nYou called this the Pause.\r\n";
@@ -25,8 +25,8 @@ const reviseAnnotation = { ...accepted, verdict: "revise", revision_target: "ann
 async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: unknown } = {}) {
   const loaded = await loadPwrp71SourcePackage();
   const source = Object.hasOwn(settings, "semanticRevisionLimit") ? {
-    ...loaded, policy: {...loaded.policy, ifs_pipeline: {
-      ...loaded.policy.ifs_pipeline, semantic_revision_limit: settings.semanticRevisionLimit as 1 | 2,
+    ...loaded, policy: {...loaded.policy, source_pipeline: {
+      ...loaded.policy.source_pipeline, semantic_revision_limit: settings.semanticRevisionLimit as 1 | 2,
     }},
   } : loaded;
   const body = {
@@ -42,11 +42,11 @@ async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: u
   const packet = { ...body, content_sha256: digest(body) };
   const canonicalSource = { ...packet, authored_question_context: { observations: [{ evidence_id: "obs-1", occurrence_id: "occ-1", capture: "self_stance", prompt: "What was your stance?", option_text: "I paused." }] } };
   const sourceRecord = { situations: [{ answers: [{ question: "What was your stance?", answer: "I paused." }] }] };
-  const calls: { stage: IfsSourceStage; mode: IfsSourceCallMode; data: JsonObject }[] = [];
+  const calls: { stage: SourceStage; mode: SourceCallMode; data: JsonObject }[] = [];
   const saved: string[] = [];
   const diagnostics: string[][] = [];
   const repairs: {id: string; target: string; count: number}[] = [];
-  const result = await runSourceAuthoredIfs({ packet, source, canonicalSource, sourceRecord,
+  const result = await runSourceAuthoredReport({ reportType: "IFS", packet, source, canonicalSource, sourceRecord,
     privacyIdentityContext: { respondentNames: ["Private Surname"] },
     call: async (stage, data, mode) => {
       calls.push({ stage, data: structuredClone(data), mode });
@@ -54,7 +54,7 @@ async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: u
       assert.ok(outputs.length >= calls.length, "Unexpected provider call.");
       const item = outputs[calls.length - 1];
       data.source_record = { tampered: true }; // Callback receives an isolated request snapshot.
-      if (item && typeof item === "object" && "finishReason" in item) return { ...item, attemptId } as IfsSourceResponse;
+      if (item && typeof item === "object" && "finishReason" in item) return { ...item, attemptId } as SourceResponse;
       return { ok: true, output: item, finishReason: "stop", attemptId };
     },
     onAnnotation: (artifact, id) => { saved.push(`annotation:${id}`); artifact.draft.manuscript = "tampered"; },
@@ -191,7 +191,7 @@ test("unchanged repairs and unsupported repair limits stop without further calls
   for (const limit of [undefined, 0, 3, 1.5, "2"]) {
     const {result, calls} = await execute([], {semanticRevisionLimit: limit});
     assert.equal(result.ok, false);
-    if (!result.ok) assert.equal(result.code, "ifs_repair_policy");
+    if (!result.ok) assert.equal(result.code, "source_repair_policy");
     assert.equal(calls.length, 0);
   }
 });

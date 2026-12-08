@@ -1,3 +1,4 @@
+import { sourceLayerIssues } from './pwrp71-source-layers.ts';
 import { initialReportStage } from './pwrp71-authoring.ts';
 import { assertNoRespondentClassification, assertNoRespondentFullName, assertNoRespondentFullNameInPwrp71ModelInput } from "./content-boundary.ts";
 import { createHash } from "node:crypto";
@@ -10,7 +11,6 @@ import {
 import type { Pwqe51CanonicalResponse } from "../assessment/pwqe51-router.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71CanonicalResponseEvidence } from "./pwrp71-response-evidence.ts";
-import { validatePwrp71ReportDraft } from "./pwrp71-validation.ts";
 
 const PROVIDER_PACKET_FIELDS = [
   "release_id", "snapshot_id", "source_binding", "observations", "episodes", "steps",
@@ -199,7 +199,7 @@ function validateSourceBindings(input: PreparePwrp71RequestInput, issues: Valida
     || reportSource.policy.compatible_question_release !== PWQE51_RELEASE_IDENTITY.questionRelease
     || reportSource.policy.compatible_router_format !== "patternwork-router-evidence-v1"
     || reportSource.policy.compatible_router_source_sha256 !== PWQE51_RELEASE_IDENTITY.sourceSha256
-    || reportSource.policy.prompt_composition !== "ifs_source_authorship_other_lenses_formulation_first") {
+    || reportSource.policy.prompt_composition !== "source_authorship_all_lenses") {
     issues.push(issue("report_source_binding", "$.reportSource", "Loaded report source is not compatible with the pinned PWQE 5.1/PWRP 7.1 candidate pair."));
   }
 }
@@ -406,53 +406,7 @@ function validatePacket(
 }
 
 function validateAcceptedLayers(layers: Readonly<Record<string, JsonObject>>, packet: JsonObject, source: Pwrp71SourcePackage, issues: ValidationIssue[]): void {
-  const expectedLayers = new Set(["IFS", "PV", "ATT"]);
-  if (Object.keys(layers).length !== expectedLayers.size || Object.keys(layers).some((layer) => !expectedLayers.has(layer))) {
-    issues.push(issue("accepted_layer_set", "$.accepted_layers", "Synthesis requires exactly one accepted IFS, PV, and ATT draft."));
-  }
-  const knownNames = new Map<string, { name: string; entity_kind: string; role: string }>();
-  const labels = new Map<string, string>();
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  const validate = ajv.compile(source.schemas.reportDraft as object);
-  for (const [layer, draft] of Object.entries(layers)) {
-    const path = `$.accepted_layers.${layer}`;
-    if (!(new Set(["IFS", "PV", "ATT"])).has(layer) || draft.report_type !== layer) {
-      issues.push(issue("accepted_layer_type", path, "Synthesis accepts only matching IFS, PV, and ATT layer drafts."));
-      continue;
-    }
-    if (!validate(draft)) {
-      for (const error of validate.errors ?? []) issues.push(issue("accepted_layer_schema", `${path}${error.instancePath || ""}`, error.message ?? "Layer draft schema validation failed."));
-      continue;
-    }
-    if (draft.report_release !== PWQE51_RELEASE_IDENTITY.reportRelease || draft.release_id !== packet.release_id
-      || draft.snapshot_id !== packet.snapshot_id || draft.evidence_sha256 !== packet.content_sha256) {
-      issues.push(issue("accepted_layer_binding", path, "Synthesis layer draft does not bind to this PWRP release, packet, and snapshot."));
-    }
-    const fullValidation = validatePwrp71ReportDraft({
-      value: draft,
-      reportType: layer as ReportType,
-      snapshotId: String((packet as Record<string, unknown>).snapshot_id),
-      packet,
-      source,
-    });
-    if (!fullValidation.ok) {
-      for (const entry of fullValidation.issues) issues.push(issue("accepted_layer_validation", `${path}${entry.path === "$" ? "" : entry.path.slice(1)}`, entry.message));
-      continue;
-    }
-    for (const candidate of Array.isArray(draft.name_registry) ? draft.name_registry : []) {
-      const name = object(candidate);
-      if (!name || typeof name.name_id !== "string" || typeof name.name !== "string" || typeof name.entity_kind !== "string" || typeof name.role !== "string") continue;
-      const definition = { name: name.name, entity_kind: name.entity_kind, role: name.role };
-      const prior = knownNames.get(name.name_id);
-      if (prior && (prior.name !== definition.name || prior.entity_kind !== definition.entity_kind || prior.role !== definition.role)) {
-        issues.push(issue("accepted_layer_name_conflict", path, "Cross-layer name identity conflict requires reconciliation."));
-      }
-      const priorId = labels.get(name.name.toLocaleLowerCase("en-US"));
-      if (priorId && priorId !== name.name_id) issues.push(issue("accepted_layer_label_conflict", path, "The same label has conflicting entity identities across layers."));
-      knownNames.set(name.name_id, definition);
-      labels.set(name.name.toLocaleLowerCase("en-US"), name.name_id);
-    }
-  }
+  issues.push(...sourceLayerIssues("SYNTHESIS", layers, packet, source));
 }
 
 /** Builds the PWRP 7.1 provider view from an authenticated server-owned PWQE 5.1 packet. */

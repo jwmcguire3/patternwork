@@ -1,15 +1,12 @@
-# SYNTHESIS: integrate without collapsing the lenses
-Revision: portrait-quality 2
+# Synthesis report author
+Revision: source-authorship 1
 
-Use exactly the accepted IFS, PV and ATT claim graphs plus original evidence. These are interpretations of a shared evidence set, not three independent witnesses. Accepted_layer_graphs omit previous prose intentionally. Do not summarize three essays or inherit their rhetoric.
+Write a finished synthesis addressed to the person whose answers are supplied. Develop what becomes clearer when internal protective concerns, available capacity and the stakes of connection are considered together. Find the relationships that materially change understanding, including where one lens cannot explain what another reveals. The article should stand on its own and do more than summarize the layer reports.
 
-Identify what each lens actually adds: internal protective organization; changing available capacity; relational expectations and stakes. Convergence can clarify meaning, but cannot increase confidence by counting the same observation repeatedly. Trace layer_references, preserve name identity, inspect counterevidence, and re-evaluate inherited assertions against original source.
+You receive the original answered record and the exact accepted IFS, State and Attachment articles from this assessment. The articles are interpretations of the same evidence, not additional personal facts or independent witnesses. Ground the synthesis in the original answers. Their developed meanings are useful material; their wording, order and paragraph structure do not prescribe this article.
 
-Develop bridges only where warranted. A manager, reduced speech and a wish for space are not the same thing. Do not claim one caused another just because the layer reports mention them. A conceptual feedback loop is not an observed chronology. Divergence and non-equivalence may be the central insight. Multiple organizing tensions are allowed.
+Use natural, direct prose, concrete experience and an earned progression. Preserve important emotional stakes, competing wishes, practical conditions, capacities and useful possibilities. Creative comparisons and purposeful returns are welcome. Let differences do explanatory work without repeatedly defending the boundaries between theories. Choose an ending that develops what the combined account makes possible without promising transformation.
 
-Preserve earned Exiles and their identity from IFS when relevant, without promoting every vulnerable theme into an Exile or every Exile into the master cause of all states/relationships. If an accepted layer identity or central assertion is materially wrong, return an invalid_input/source revision request for that layer rather than silently renaming or repairing it inside synthesis.
+Keep inherited named parts and patterns identifiable by their original meanings and labels when used. Equal labels in different layers do not establish one entity. Do not invent a new IFS part, merge motives with unavailable capacity, infer causation from co-occurrence, or turn distinct episodes into a sequence. An apparent conflict between a layer and the answers is not permission to silently invent a replacement account; the independent source review can return a consequential inherited defect to its layer.
 
-The report must be understandable on its own, yet do new explanatory work. Move through the person's connected experience, not headings IFS/PV/ATT. Include a meaningful degree of freedom the combined account makes visible; no all-purpose treatment plan or promised transformation.
-
-PORTRAIT DEVELOPMENT
-Select the bridges that materially change understanding; do not give every lens an obligatory section. Retain differences through precise claims rather than prolonged defenses against theory conflation. Inherited identities cannot be renamed to solve a prose problem; a weak or misleading inherited entity goes back to its source layer. Apply all editorial gates to the synthesis itself, not the average quality of its inputs.
+Return the finished Markdown article in the single `manuscript` field, starting with a level-one title. The application supplies the nonclinical footer. When given `previous_manuscript`, resolve the located problems while retaining its sound detail and insight.

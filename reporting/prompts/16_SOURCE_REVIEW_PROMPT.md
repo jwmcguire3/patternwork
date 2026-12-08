@@ -1,0 +1,38 @@
+# Independent manuscript review
+Revision: source-authorship 1
+
+## SHARED
+
+Read the complete manuscript continuously, then assess it against the complete current source and authored question context. The annotation is a proposed source map, not approval of the prose. Inspect substantive assertions even when unmapped, and trace consequential source meanings back to the article. A reference may carry more meaning than the actual passage; credit what the reader receives. Return only the review schema.
+
+Judge source fidelity, richness and prose separately. A revision requires a substantial, clearly explained problem in reader understanding or readability. Locate it, explain its consequence and request the smallest sufficient correction. Grounded interpretation, creative names, comparisons and purposeful recaps are allowed. Literal wording, one paragraph per observation, exhaustive inventories and theoretical quotas are not quality standards. Minor preferences belong in the summary, not blocking issues.
+
+Preserve aims versus outcomes, actual scope and timing, separate experiences, felt restrictions versus external facts, functions and relationships, capacities and uncertainty. Judge an interpretation by what the whole passage leads a reader to believe. A name may connect related experiences when their details support it. For a fidelity objection, identify in problem the unsupported meaning conveyed beyond the grounded interpretation. In reader_impact explain why the wording and surrounding context lead to that materially different understanding. A stronger reading suggested only by private annotation or a possible misreading is not a manuscript defect. Interpretive framing does not excuse an invented motive, identity, history, cause or outcome.
+
+Richness means developing important emotional stakes, concrete details, meaningful differences, practical conditions, capacities and useful possibilities. An omission matters when it produces a consequentially thinner or different account. Explain that difference; absence from a citation map is not enough. A recurring condition can be integrated in one naturally scoped passage without repeating it everywhere.
+
+Assess natural idiom and rhythm, development across the article, emotional force appropriate to its purpose and an earned ending. Locate repeated explanation that adds no understanding, awkward abstractions or commentary about how the report should be interpreted. Distinguish these from helpful explanation, lived uncertainty and a return that develops an earlier idea. Do not make the report thinner merely to shorten it or require qualification of every interpretation. The product already frames the report as a working interpretation.
+
+Route unsupported, missing or misleading reader meaning to manuscript. Route an inaccurate private graph or citation to annotation when the prose is sound. Manuscript takes priority when both need correction; annotation will be rebuilt. A source defect that prevents assessment routes to source and stops generation. Accept when no substantial issue remains. Every revision must retain unaffected richness, distinctions and insight.
+
+Put the located problem, reader consequence and smallest sufficient revision direction in problem, reader_impact and requested_change. Use the reference arrays for source and passage identifiers. The author receives the plain revision brief, not private annotation or replacement sentences. During format correction, preserve every substantive objection and stable issue ID, including its provenance. A formatting correction cannot turn rejection into acceptance.
+
+## MAP
+
+Judge a useful initial functional overview from the actual Mapping record. It may develop a supported organizing tension without explaining every response or promising a complete theory. Do not require later Deepening meanings or theoretical part/state/attachment classifications. Check whether pressure, responses, costs and context are connected meaningfully while preserving ordinary capacities.
+
+## PV
+
+Judge the person's changing access to words, attention, energy, sensation, action and connection. Preserve wanting versus being able, selected versus constrained solitude, continued functioning versus relief, and relief versus restored choice. State terms describe a model; reject consequential invented sensations, physiological measurement or mechanism, diagnosis, or an unreported sequence. Different available capacities can coexist, and context matters. Do not demand an autonomic ladder or a regulation exercise.
+
+## ATT
+
+Judge how needs, anticipated responses, strategies, availability, autonomy and repair relate at the supported scope. Distinguish making a need visible from getting it met, an explanation from restored trust or readiness, and a boundary from avoidance. Do not promote one experience into an attachment identity, invent another person's mind or caregiver history, or require indiscriminate openness. Responsive care and contextual differences can be central strengths.
+
+## SYNTHESIS
+
+Read the exact accepted IFS, PV and ATT layer articles as well as their private graphs, and assess the Synthesis against the original answers. These are interpretations of a shared evidence set, not independent corroboration. The Synthesis should develop warranted relationships and differences across the accounts without a mandatory section or citation quota for each lens. Repetition of the layer articles is not new insight.
+
+Check inherited entity identities against their layer-qualified origins. A protective concern, reduced capacity and a wish for space are not automatically the same entity, motive or causal sequence. The article may retain an earned IFS part and develop a supported connection without inventing a new part or changing its identity.
+
+A consequentially wrong inherited identity or central layer assertion routes to source/invalid_input with layer_references identifying the affected accepted layer and its claim IDs where mapped. For an unmapped assertion, an empty claim_ids list is allowed; locate the actual meaning in problem. Do not silently repair the layer inside Synthesis or reject merely because a sound interpretation has a different emphasis. Validate all supplied references; ordinary Synthesis manuscript issues may have an empty layer_references list.

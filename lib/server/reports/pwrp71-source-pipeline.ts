@@ -1,33 +1,36 @@
-import type { JsonObject, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
+import type { JsonObject, ReportType, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
 import { assertProviderPayloadPrivacy } from "../openrouter/privacy-boundary.ts";
 import type { ProviderPrivacyIdentityContext } from "../openrouter/types.ts";
 import { digest } from "./pwrp71-formulation-core.ts";
-import { annotationRulesDigest, compileIfsAnnotation, parseIfsManuscript } from "./pwrp71-source-annotation.ts";
-import { ifsRepairBrief, ifsReviewCorrectionIssues, prepareIfsReview, validateIfsReview } from "./pwrp71-source-review.ts";
+import { annotationRulesDigest, compileSourceAnnotation, parseSourceManuscript } from "./pwrp71-source-annotation.ts";
+import { sourceRepairBrief, sourceReviewCorrectionIssues, prepareSourceReview, validateSourceReview } from "./pwrp71-source-review.ts";
 import type { Pwrp71StructuralReviewReceipt } from "./pwrp71-review.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
+import { acceptedLayerManuscripts, acceptedLayerSources, sourceLayerIssues, type AcceptedSourceLayers } from "./pwrp71-source-layers.ts";
 
-export type IfsSourceStage = "manuscript" | "annotation" | "source_review";
-export type IfsSourceCallMode = "initial" | "format_correction" | "semantic_repair" | "review_after_repair";
-export type IfsSourceResponse =
+export type SourceStage = "manuscript" | "annotation" | "source_review";
+export type SourceCallMode = "initial" | "format_correction" | "semantic_repair" | "review_after_repair";
+export type SourceResponse =
   | { readonly ok: true; readonly output: unknown; readonly finishReason?: string | null; readonly attemptId: string }
   | { readonly ok: false; readonly kind?: string; readonly message: string; readonly finishReason?: string | null; readonly attemptId?: string };
 
 type RepairTarget = "manuscript" | "annotation";
 type SideEffect = void | Promise<void>;
 
-export interface SourceAuthoredIfsOptions {
+export interface SourceAuthoredReportOptions {
+  readonly reportType: ReportType;
   readonly packet: JsonObject;
   readonly source: Pwrp71SourcePackage;
   readonly sourceRecord: JsonObject;
   readonly canonicalSource: JsonObject;
+  readonly acceptedLayers?: AcceptedSourceLayers;
   readonly privacyIdentityContext?: ProviderPrivacyIdentityContext;
-  readonly call: (stage: IfsSourceStage, data: JsonObject, mode: IfsSourceCallMode) => Promise<IfsSourceResponse>;
+  readonly call: (stage: SourceStage, data: JsonObject, mode: SourceCallMode) => Promise<SourceResponse>;
   readonly onAnnotation?: (artifact: Pwrp71ReportArtifact, attemptId: string) => SideEffect;
   readonly onReview?: (receipt: Pwrp71StructuralReviewReceipt, attemptId: string) => SideEffect;
   readonly onRepair?: (triggerAttemptId: string, target: RepairTarget, issueCount: number) => SideEffect;
-  readonly onDiagnostics?: (stage: IfsSourceStage, attemptId: string, issues: readonly ValidationIssue[]) => SideEffect;
+  readonly onDiagnostics?: (stage: SourceStage, attemptId: string, issues: readonly ValidationIssue[]) => SideEffect;
 }
 
 interface Failure {
@@ -37,7 +40,7 @@ interface Failure {
   readonly issues: readonly ValidationIssue[];
 }
 
-export type SourceAuthoredIfsResult = { readonly ok: true; readonly artifact: Pwrp71ReportArtifact; readonly receipt: Pwrp71StructuralReviewReceipt } | Failure;
+export type SourceAuthoredReportResult = { readonly ok: true; readonly artifact: Pwrp71ReportArtifact; readonly receipt: Pwrp71StructuralReviewReceipt } | Failure;
 type StageSuccess<T> = { readonly ok: true; readonly value: T; readonly attemptId: string };
 type StageResult<T> = StageSuccess<T> | Failure;
 type StageOutput = { readonly raw: JsonObject; readonly providerSafe: JsonObject; readonly attemptId: string };
@@ -67,7 +70,7 @@ function manuscriptResult(raw: JsonObject): ValidationResult<string> {
   if (Object.keys(raw).length !== 1 || typeof raw.manuscript !== "string") {
     return { ok: false, issues: [{ code: "manuscript_schema", path: "$.manuscript", message: "Return only the manuscript string." }] };
   }
-  const parsed = parseIfsManuscript(raw.manuscript);
+  const parsed = parseSourceManuscript(raw.manuscript);
   return parsed.ok ? { ok: true, value: raw.manuscript, issues: [] } : parsed;
 }
 
@@ -83,18 +86,23 @@ function reviewerProblems(receipt: Pwrp71StructuralReviewReceipt): ValidationIss
 }
 
 /** The calls are journaled by the caller. The runner returns a report only after review. */
-export async function runSourceAuthoredIfs(options: SourceAuthoredIfsOptions): Promise<SourceAuthoredIfsResult> {
-  const { packet, source, sourceRecord, canonicalSource, privacyIdentityContext } = structuredClone({
+export async function runSourceAuthoredReport(options: SourceAuthoredReportOptions): Promise<SourceAuthoredReportResult> {
+  const { reportType, packet, source, sourceRecord, canonicalSource, privacyIdentityContext, acceptedLayers } = structuredClone({
+    reportType: options.reportType, acceptedLayers: options.acceptedLayers ?? {},
     packet: options.packet, source: options.source, sourceRecord: options.sourceRecord,
     canonicalSource: options.canonicalSource, privacyIdentityContext: options.privacyIdentityContext,
   });
   const attemptIds = new Set<string>();
-  const semanticRevisionLimit = source.policy.ifs_pipeline?.semantic_revision_limit;
+  const layerIssues = sourceLayerIssues(reportType, acceptedLayers, packet, source);
+  if (layerIssues.length) return failure("accepted_layers_invalid", "Current accepted layer sources are required before authoring.", layerIssues);
+  const layerInput: JsonObject = reportType === "SYNTHESIS" ? { accepted_layer_sources: acceptedLayerSources(acceptedLayers) } : {};
+  const authorLayers: JsonObject = reportType === "SYNTHESIS" ? { accepted_layer_manuscripts: acceptedLayerManuscripts(acceptedLayers) } : {};
+  const semanticRevisionLimit = source.policy.source_pipeline?.semantic_revision_limit;
   if (semanticRevisionLimit !== 1 && semanticRevisionLimit !== 2) {
-    return failure("ifs_repair_policy", "The IFS source pipeline requires a pinned semantic repair limit of one or two.");
+    return failure("source_repair_policy", "The source pipeline requires a pinned semantic repair limit of one or two.");
   }
 
-  async function dispatch(stage: IfsSourceStage, data: JsonObject, mode: IfsSourceCallMode): Promise<StageResult<StageOutput>> {
+  async function dispatch(stage: SourceStage, data: JsonObject, mode: SourceCallMode): Promise<StageResult<StageOutput>> {
     try { assertProviderPayloadPrivacy(data, "v7.1", "$", privacyIdentityContext); }
     catch { return failure("respondent_privacy", "Stage input failed the local respondent privacy boundary."); }
     const response = await options.call(stage, structuredClone(data), mode);
@@ -133,9 +141,9 @@ export async function runSourceAuthoredIfs(options: SourceAuthoredIfsOptions): P
   }
 
   async function stage<T>(input: {
-    stage: IfsSourceStage;
+    stage: SourceStage;
     data: JsonObject;
-    mode: Exclude<IfsSourceCallMode, "format_correction">;
+    mode: Exclude<SourceCallMode, "format_correction">;
     validate: (output: StageOutput) => ValidationResult<T>;
     preserve?: (previous: StageOutput, corrected: StageOutput) => readonly ValidationIssue[];
   }): Promise<StageResult<T>> {
@@ -169,23 +177,24 @@ export async function runSourceAuthoredIfs(options: SourceAuthoredIfsOptions): P
 
   function write(data: JsonObject, mode: "initial" | "semantic_repair"): Promise<StageResult<string>> {
     return stage({
-      stage: "manuscript", data: { source_record: sourceRecord, ...data }, mode,
+      stage: "manuscript", data: { source_record: sourceRecord, ...authorLayers, ...data }, mode,
       validate: ({ raw }) => manuscriptResult(raw),
       preserve: ({ raw: previous }, { raw: corrected }) => {
-        if (typeof previous.manuscript !== "string" || !parseIfsManuscript(previous.manuscript).ok || previous.manuscript === corrected.manuscript) return [];
+        if (typeof previous.manuscript !== "string" || !parseSourceManuscript(previous.manuscript).ok || previous.manuscript === corrected.manuscript) return [];
         return [{ code: "manuscript_format_changed_prose", path: "$.manuscript", message: "Correct the output fields without changing the structurally valid manuscript." }];
       },
     });
   }
 
   async function annotate(manuscript: StageSuccess<string>, data: JsonObject, mode: "initial" | "semantic_repair"): Promise<StageResult<Pwrp71ReportArtifact>> {
-    const parsed = parseIfsManuscript(manuscript.value);
+    const parsed = parseSourceManuscript(manuscript.value);
     if (!parsed.ok) return failure("manuscript_validation_failed", "The manuscript could not be anchored.", parsed.issues);
     const annotated = await stage({
-      stage: "annotation", data: { source: canonicalSource, manuscript: manuscript.value, anchors: parsed.value.anchors, ...data }, mode,
-      validate: ({ raw, attemptId }) => compileIfsAnnotation({
+      stage: "annotation", data: { source: canonicalSource, ...layerInput, manuscript: manuscript.value, anchors: parsed.value.anchors, ...data }, mode,
+      validate: ({ raw, attemptId }) => compileSourceAnnotation({
+        reportType, acceptedLayers,
         manuscript: manuscript.value, authored: raw, attemptId, authorAttemptId: manuscript.attemptId,
-        packet, source, annotationRulesSha256: annotationRulesDigest(source),
+        packet, source, annotationRulesSha256: annotationRulesDigest(source, reportType),
       }),
     });
     if (annotated.ok) await options.onAnnotation?.(structuredClone(annotated.value), annotated.attemptId);
@@ -196,11 +205,11 @@ export async function runSourceAuthoredIfs(options: SourceAuthoredIfsOptions): P
     const annotation = object(artifact.source_annotation)!;
     const result = await stage({
       stage: "source_review", data: {
-        source: canonicalSource, manuscript: artifact.draft.manuscript, anchors: annotation.anchors,
+        source: canonicalSource, ...layerInput, manuscript: artifact.draft.manuscript, anchors: annotation.anchors,
         annotation: providerAnnotation(object(annotation.graph)!),
       }, mode,
-      validate: ({ raw }) => validateIfsReview({ value: prepareIfsReview(raw, artifact, packet, source), artifact, packet, source }),
-      preserve: (previous, corrected) => ifsReviewCorrectionIssues(previous.raw, corrected.raw),
+      validate: ({ raw }) => validateSourceReview({ value: prepareSourceReview(raw, artifact, packet, source), artifact, packet, source, acceptedLayers }),
+      preserve: (previous, corrected) => sourceReviewCorrectionIssues(previous.raw, corrected.raw),
     });
     if (result.ok) await options.onReview?.(structuredClone(result.value), result.attemptId);
     return result;
@@ -223,7 +232,7 @@ export async function runSourceAuthoredIfs(options: SourceAuthoredIfsOptions): P
     const target = judged.value.review.revision_target as RepairTarget;
     await options.onRepair?.(judged.attemptId, target, problems.length);
     if (target === "manuscript") {
-      const revised = await write({ previous_manuscript: manuscript.value, repair: ifsRepairBrief(judged.value.review, annotated.value, canonicalSource) }, "semantic_repair");
+      const revised = await write({ previous_manuscript: manuscript.value, repair: sourceRepairBrief(judged.value.review, annotated.value, canonicalSource) }, "semantic_repair");
       if (!revised.ok) return revised;
       if (revised.value === manuscript.value) return failure("manuscript_unchanged", "The manuscript repair returned the same text.", problems);
       manuscript = revised;
@@ -239,5 +248,5 @@ export async function runSourceAuthoredIfs(options: SourceAuthoredIfsOptions): P
     }
     if (!annotated.ok) return annotated;
   }
-  return failure("semantic_repair_limit", "The IFS source review did not reach acceptance.");
+  return failure("semantic_repair_limit", "The source review did not reach acceptance.");
 }

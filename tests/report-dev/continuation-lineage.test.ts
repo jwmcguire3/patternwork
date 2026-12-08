@@ -27,7 +27,7 @@ test("retired recovery modes reject before inspecting sources or seeds, dispatch
         continuation: unreadable, reviewRetry: unreadable, citationClosure: unreadable,
         recoverySource: { sourceRunDirectory: path.join(root, "missing-source"), outputRoot: root },
         transport: { async generate() { calls++; throw new Error("Retired route reached transport."); } },
-      } as unknown as RunReportBatchOptions), /Legacy recovery modes are read-only under formulation-first.*Generate afresh or use --formulation/u);
+      } as unknown as RunReportBatchOptions), /Legacy recovery modes are read-only under source authorship.*Generate afresh from the current saved assessment/u);
     }
     assert.equal(calls, 0);
     assert.deepEqual(await readdir(root), []);
