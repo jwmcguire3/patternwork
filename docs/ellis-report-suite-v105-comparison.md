@@ -2,17 +2,21 @@
 
 ## Status
 
-The source-first extension is committed. All requested report types have now been generated and assessed. IFS, State, Attachment and Synthesis passed the application review and produced verified PDFs. MAP exhausted its ordinary repair allowance and remains unaccepted. Several passages compete with the target, particularly in Attachment and Synthesis, but the reports do not consistently sustain its prose quality.
+The source-first extension and follow-up corrections are committed. All requested report types have now been generated, independently assessed and delivered as verified PDFs. The original MAP exhausted its ordinary repair allowance; the fresh MAP following the corrections passed after two repairs. Independent verification confirms its actual execution and three-page PDF. Several passages compete with the target, particularly in Attachment and Synthesis, but the reports do not consistently sustain its prose quality.
 
 The initial five-report run stopped when Codex reported model capacity during Attachment annotation. A separately declared fresh Attachment generation, followed by Synthesis, completed successfully. The original failed run remains recorded. Across both episodes there were 45 native attempts: 44 completed and one interrupted. Application approval, faithful interpretation, literary quality and successful delivery are assessed separately.
 
+The final fresh MAP adds ten completed report calls. Across the report-generation episodes, that is 55 attempts and 54 completions. The two V110 repair-authority comparison calls are separate diagnostic evidence, bringing all native attempts in this work to 57, with 56 completions. The stopped V109 diagnostic made no native call. No report was rerolled merely to select a better style sample.
+
 | Report | Application result | Assessment against the target's craft |
 |---|---|---|
-| MAP | Unaccepted after two repairs; no PDF | Useful distinctions, but too much evidence commentary |
+| MAP, fresh V111 | Accepted after two repairs; verified three-page PDF | Useful distinctions retained; repeated commentary remains and repairs flatten the ending |
 | IFS | Accepted; three-page PDF | Rich and grounded; no clear gain over the previous accepted IFS |
 | State | Accepted; three-page PDF | Strong distinctions between wanting, capacity and recovery; repeated qualifications remain |
 | Attachment recovery | Accepted; four-page PDF | Better integrated middle; earlier Attachment has a sharper opening and ending |
 | Synthesis | Accepted; four-page PDF | Genuine new connections and an earned ending; some repeated explanations weaken the whole |
+
+The delivered reports are [Mapping](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.report-dev/ellis-map-v111-20261207/reports/MAP/report.pdf>), [State](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.report-dev/ellis-report-suite-v105-20261207-g3/reports/PV/report.pdf>), [Attachment](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.report-dev/ellis-report-suite-v107-recovery-20261207/reports/ATT/report.pdf>) and [Synthesis](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.report-dev/ellis-report-suite-v107-recovery-20261207/reports/SYNTHESIS/report.pdf>). The [fresh IFS report](<C:/Users/jwmcg/OneDrive/Documents/AI Projects/Live Envirnments/patternwork/.report-dev/ellis-report-suite-v105-20261207-g3/reports/IFS/report.pdf>) supplied Synthesis's required accepted IFS layer.
 
 ## What changed
 
@@ -28,6 +32,8 @@ A separately tested clarification now applies only to MAP manuscript repairs: th
 
 Independent code review caught one missed consumer: the offline Python reference still checked the retired recurrence tag. That could bypass its existing distinct-event safeguards. The guard now uses the current tag, with no compatibility alias. Nine Python tests pass, including new cases using complete real router fixtures for one-event rejection, unknown-distinctness rejection, confirmed-event admission and the separate recurring-scope rule. The first new fixture omitted required manuscript fields and failed before exercising the guard; its corrected rerun and the original failure are both retained. All 604 active tests were rerun successfully against the refreshed source package.
 
+The integrated corrections received independent scoped code acceptance and were committed locally as `dbbd6bc`. The fresh Mapping harness then passed 12 offline tests and separate independent verification of its exact current source, first request and launch construction. A root inspection had caught an omitted set of five configuration files in its declared file inventory before preparation; the fixed test now checks the actual frozen product basis. These are testing and integrity corrections, not prose improvements. No push or deployment occurred.
+
 ## What this run establishes
 
 Every call uses Codex CLI Sol 6.1, xhigh reasoning, low verbosity, a 40-minute timer and no API monetary cap. The original Ellis assessment goes through the real generator, validators, bounded repairs and delivery path. No target excerpt, previous article, outside assessment or saved response is supplied to fresh authorship. Native request and output checks record the actual calls.
@@ -38,7 +44,7 @@ The complete Ellis IFS target is a craft benchmark. There is no established same
 
 Source and craft were assessed separately, without feeding those assessments back into generation. Application approval and literary quality are reported separately. The comparisons are reader judgments from this run, not proof of repeatability or a controlled causal test of the new briefs.
 
-## MAP: useful distinctions, unsuccessful delivery
+## Original MAP: useful distinctions, unsuccessful delivery
 
 **The work before the answer** took 11 calls: two annotation format corrections and two manuscript repairs. It ended at the semantic repair limit and has no accepted artifact or PDF.
 
@@ -51,6 +57,26 @@ Some repairs were warranted. The original closing grouped rehearsal with respons
 Other vetoes were less convincing at the required substantial-defect threshold. The last rejection concerned **“On a separate evening.”** That temporal separation is not established by the source, but the independent source reader did not find it consequential to the whole article's central meaning.
 
 There is also a concrete repair-process problem: the preceding reviewer itself called this a “separate evening” in both its problem description and requested change. The next writer adopted the phrase; the subsequent reviewer rejected it. The source record was present throughout. This is evidence of advice being treated as factual authority, although State's unaided first draft later used similar wording independently. It does not establish that reviewers are the sole origin of such claims.
+
+## Fresh Mapping after the corrections: accepted and verified
+
+V111 began from the same complete Mapping source, without an earlier article or outside feedback. Its first manuscript, **Room to answer**, has 1,089 words. The first annotation passed without a format correction, and the ordinary source review requested one manuscript repair. That repair changed only the opening's claim about differing kinds of relief: the article now says the effects of those responses are unclear from the account. Every other line is identical; the revision has 1,091 words. Its annotation also passed without correction. A second ordinary review requested two closing corrections; the second and last permitted repair has 1,121 words. After one private annotation correction, the final review accepted that exact article, noting the slightly repetitive closing but finding no substantial revision necessary. Ten calls completed, with two semantic repairs and one annotation correction.
+
+The independent first craft assessment finds a mixed, incremental difference from the original Mapping reports. A useful new symmetry connects the possible costs of stating a limit and asking for help. The receiving-help section gives the article a warmer turn and recognizes the capacity to accept appreciated care without complete comfort. Narrator commentary and repeated explanations remain, however, and the ending's abstract final pronouns leave its human stake less explicit than the earlier closing affirmation of pace, limits and readiness. Several passages are locally competitive with the target; the whole article does not sustain that standard.
+
+The independent source assessment finds all 27 answers across 14 situations represented and no substantial richness loss. It flags local precision concerns about inferred protective effects and the compressed overload recap. Root separately asked for explicit reconciliation of the recap's definite absorption with the source's **absorbing or familiar** alternative. The reader confirmed that this is a real local narrowing and qualified its earlier coverage judgment. The accurate account remains earlier in the article, and the broader distinction between activity and demonstrated restoration survives either alternative; it therefore did not judge this a substantial delivery-veto defect. The original judgment and later correction both remain recorded.
+
+Both independent readers find the ordinary repair preserves every warranted meaning and insight. They uphold the relief objection as a valid precision correction. The source reader does not find an independently demonstrated substantial veto, while the craft reader notes that the new uncertainty clause adds slightly more narrator commentary. The whole-report target comparison is unchanged. No external assessment was supplied to generation.
+
+The second repair changes only the final two paragraphs. It replaces a compressed restoration claim with the accurate immediate and later overload sequence, then replaces the closing protective-trade-off metaphor with ordinary enjoyment alongside stalled competing wishes. The source reader upholds the first correction. It finds the ending objection defensible but notes that the review's causal interpretation is not the only reasonable reading of the original metaphor. Both repairs retain warranted richness and all selected meanings. The definite-absorption phrase remains elsewhere, now bounded by two accurate accounts that preserve the source alternative.
+
+The craft cost is clearer in this second repair. The penultimate paragraph repeats an already explained sequence, and the last sentence repeats the opening and conflict section instead of developing them into a conclusion. The craft reader judges the ending slightly flatter: rhetorical force is lost, without a consequential loss of legitimate psychological depth. A grounded ending remains possible from the supplied capacities, competing wishes and different readiness for contact; invented protection mechanisms are not necessary for one.
+
+The third annotation hit one remaining bookkeeping rule. A supported comparison distinguishing reduced input, attention and restoration depended on a `not_assessed` claim that the first response had not established feeling better. The deterministic validator rejected this as an open premise supporting a settled claim. The ordinary annotation correction removed only that dependency; every other annotation field and the whole manuscript were unchanged. This is a different private-graph issue from the earlier role and recurrence failures, and remains evidence that annotation overhead has not been eliminated.
+
+The accepted manuscript exactly matches the independently assessed second repair. Root and the independent terminal reviewer inspected all three PDF pages and complete extracted text: no clipping, overlap, missing content or unreadable text was found. The final page is sparse and contains a literal separator line. Actual execution, ordinary application transitions and canonical delivery received scoped acceptance. Application acceptance does not override the source/craft qualifications above.
+
+The later annotation and repair changes do not alter the initial writer brief or source record. Differences between the two fresh first manuscripts therefore do not demonstrate that those changes improved composition. The actual run can establish whether the corrected annotation and ordinary repair path works for this sample; it cannot establish universal prose quality or reliability.
 
 ## Fresh IFS: accepted, with a mixed repair
 
@@ -122,6 +148,10 @@ Independent terminal verification qualifies all 29 completed calls, revalidates 
 
 The recovery has its own independent terminal verification: all 15 calls, 28 ordinary application events, exact accepted-layer lineage and both PDFs' eight pages qualify. All 4,560 prepared and 302 generated bindings remained unchanged. Root's separate receipt is `.codex-temp/v107-root-terminal-assessment.json`. This verifies what ran and what was delivered; it does not overrule the source/craft assessments above.
 
+Fresh V111 Mapping has separate independent verification of all ten actual native calls, exact replay of ten application callbacks and 18 events using saved outputs, three compiled annotations, accepted content identity and all three PDF pages. All 5,677 prepared bindings, 194 output files and 28 supporting evidence files were unchanged. Root rechecked the current source, execution context, output population, independent review evidence and final manuscript identity before publishing `.codex-temp/v111-root-terminal-assessment.json` (SHA256 `61d0494ebc486aa7b65981792fb239698360226aaa29e30e053ba52a97e575ce`). The verified run used code commit `dbbd6bc`; later documentation commits do not change that historical identity.
+
+The terminal review itself exposed a testing error: its text-comparison rule expected a newline after the final PDF footer. A separate check handled end-of-file correctly and verified exact ordered content. The failed check remains recorded. It required no report change, generation retry, PDF rerender or repetition of the already-passed native/application checks. This is a corrected verifier error, not a report-content failure.
+
 The observed repair-authority problem received a separately bounded follow-up: one historical repair request with and without a clarification that review advice is not additional evidence. It is not a fresh unaided report, a resumed MAP success, a prose rewrite or permission to bypass the ordinary review.
 
 The original V106 diagnostic remains unexecuted: its unchanged prerequisite excludes the retained native failure. V109 prospectively revised eligibility to permit independently verified, terminal recovery while preserving the original failure. It then encountered two testing setup defects before any model call: an overly narrow assumption about saved reasoning settings, followed by a case-sensitive check of Windows environment keys. The second defect escaped offline review because that review checked the parent environment rather than the constructed child environment. V109 is permanently stopped, with zero native calls and no semantic result.
@@ -132,6 +162,6 @@ V110 supplied a discriminating positive for the narrow repair change. The contro
 
 The control's unsupported separation was a precision error; the whole passage did not establish an independently consequential misunderstanding warranting rejection. The candidate is locally leaner, but most of the article and ending are unchanged. This supports factual precedence during repair, not a general solution to repetitive prose. Root's qualified decision is `.codex-temp/v110-root-assessment.json`; complete independent content and runtime assessments are `.codex-temp/v110-pair-assessment.md` and `.codex-temp/v110-terminal-runtime.md`.
 
-The positive result permits one fresh ordinary MAP after integration and current checks, under `docs/report-map-v111-protocol.md`. It receives the complete original Mapping source, with no earlier manuscript or outside assessment. Ordinary repair limits remain intact, and a failure ends the episode. The already accepted reports are not rerolled.
+The positive result supported the one fresh ordinary MAP completed under `docs/report-map-v111-protocol.md`, with results above. It received the complete original Mapping source, with no earlier manuscript or outside assessment. Ordinary repair limits remained intact. The already accepted reports were not rerolled.
 
 The recovery in `docs/report-suite-v107-recovery-protocol.md` is complete. Attachment started fresh because the actual pipeline has no stage-resume support; it received no previous draft or outside feedback. Its original six attempts and one repair remain separately accounted for. The fresh generation used normal pipeline limits, including two repairs: an initially proposed cross-draft leftover cap was removed before preparation because it would have changed ordinary behavior. Accepted recovery Attachment unlocked Synthesis using the exact accepted IFS and State layers. No hidden retry, model substitution, successful-report rerun or discarded failed record was used. Differences in the new Attachment are output variation under unchanged sources, not proof of a new writing fix.
