@@ -42,6 +42,18 @@ function inspectPdf(bytes:Buffer):TextRun[][] {
   assert.equal(graphicsStack.length,0);return runs;
  });
 }
+function rulePageIndexes(bytes:Buffer):number[]{
+ const source=bytes.toString("latin1");
+ const objects=new Map(Array.from(source.matchAll(/^(\d+) 0 obj\r?\n([\s\S]*?)\r?\nendobj/gmu),match=>[Number(match[1]),match[2]]));
+ const tree=[...objects.values()].find(body=>/\/Type \/Pages\b/u.test(body));assert.ok(tree);
+ const kids=tree.match(/\/Kids \[([^\]]*)\]/u);assert.ok(kids);
+ return Array.from(kids[1].matchAll(/(\d+) 0 R/gu),match=>objects.get(Number(match[1]))!)
+  .flatMap((page,index)=>{
+   const contentId=page.match(/\/Contents (\d+) 0 R/u);assert.ok(contentId);
+   const content=objects.get(Number(contentId[1]));assert.ok(content);
+   return /^58 [\d.]+ m\n554 [\d.]+ l\nS$/mu.test(content)?[index]:[];
+  });
+}
 const tokenList=Array.from({length:1800},(_,index)=>`token${String(index).padStart(4,"0")}`);
 const longParagraph=tokenList.join(" ");
 function isBody(run:TextRun){return /token\d{4}/u.test(run.text);}
@@ -112,6 +124,112 @@ test("a boundary heading stays with the opening lines of its following paragraph
  }
 });
 
+test("a short paragraph avoids a one-line page tail without shifting a large block wholesale",async()=>{
+ const paragraph=Array.from({length:24},(_,index)=>`short${String(index).padStart(4,"0")}`).join(" ");
+ let sawNearBottom=false;
+ let sawMovedTogether=false;
+ for(let fillerCount=34;fillerCount<=44;fillerCount++){
+  const filler=Array.from({length:fillerCount},(_,index)=>`Boundary filler ${index+1}.`).join("\n");
+  const rendered=await renderMarkdownPdf(`${filler}\n${paragraph}`,"Short widow boundary");
+  const pages=inspectPdf(rendered.bytes);
+  const fragments=pages.map(page=>page.filter(run=>/short\d{4}/u.test(run.text))).filter(fragment=>fragment.length);
+  const paragraphRuns=fragments.flat();
+  assert.equal(paragraphRuns.length,3,"fixture is exactly three wrapped lines");
+  assert.ok(fragments.every(fragment=>fragment.length>=2),`no one-line fragment at filler count ${fillerCount}`);
+  assert.deepEqual(paragraphRuns.flatMap(run=>run.text.match(/short\d{4}/gu)??[]),Array.from({length:24},(_,index)=>`short${String(index).padStart(4,"0")}`));
+  const lastFiller=pages.flat().filter(run=>run.text.includes("Boundary filler")).at(-1);
+  if(lastFiller && lastFiller.baselineFromTop>=690) sawNearBottom=true;
+  if(fragments.length===1&&pages.findIndex(page=>page.some(run=>/short\d{4}/u.test(run.text)))>0) sawMovedTogether=true;
+  assert.ok(pages.every(page=>page.some(run=>run.text==="PATTERNWORK")&&page.some(run=>run.text.includes(" / "))),"no blank page is introduced");
+ }
+ assert.ok(sawNearBottom&&sawMovedTogether,"fixed fixtures include a near-bottom short paragraph moved together");
+});
+
+test("a longer paragraph reserves only one line so it continues as two lines on the next page",async()=>{
+ const paragraph=Array.from({length:32},(_,index)=>`long${String(index).padStart(4,"0")}`).join(" ");
+ let sawNearBottom=false;
+ let sawBoundaryBreak=false;
+ for(let fillerCount=34;fillerCount<=44;fillerCount++){
+  const filler=Array.from({length:fillerCount},(_,index)=>`Reserve filler ${index+1}.`).join("\n");
+  const rendered=await renderMarkdownPdf(`${filler}\n${paragraph}`,"Long widow boundary");
+  const pages=inspectPdf(rendered.bytes);
+  const fragments=pages.map(page=>page.filter(run=>/long\d{4}/u.test(run.text))).filter(fragment=>fragment.length);
+  const paragraphRuns=fragments.flat();
+  assert.equal(paragraphRuns.length,4,"fixture is exactly four wrapped lines");
+  assert.ok(fragments.every(fragment=>fragment.length>=2),`preserve two lines per boundary at filler count ${fillerCount}`);
+  assert.deepEqual(paragraphRuns.flatMap(run=>run.text.match(/long\d{4}/gu)??[]),Array.from({length:32},(_,index)=>`long${String(index).padStart(4,"0")}`));
+  const lastFiller=pages.flat().filter(run=>run.text.includes("Reserve filler")).at(-1);
+  if(lastFiller && lastFiller.baselineFromTop>=685) sawNearBottom=true;
+  if(fragments.length===2) sawBoundaryBreak=true;
+ }
+ assert.ok(sawNearBottom&&sawBoundaryBreak,"fixed fixtures exercise a tight continuation boundary");
+});
+
+test("a fixed multi-page paragraph never leaves a one-line final page",async()=>{
+ const tokens=Array.from({length:841},(_,index)=>`tail${String(index).padStart(5,"0")}`);
+ const rendered=await renderMarkdownPdf(tokens.join(" "),"Old multi-page widow scan");
+ const pages=inspectPdf(rendered.bytes);
+ const bodyPages=pages.map(page=>page.filter(run=>/tail\d{5}/u.test(run.text)));
+ assert.equal(rendered.layout.pageCount,3);
+ assert.equal(bodyPages.length,3);
+ assert.deepEqual(bodyPages.map(page=>page.length),[40,43,2],"reserve a line on page two so the final page receives a second line");
+ assert.ok(bodyPages.every(page=>page.length>=2));
+ assert.deepEqual(bodyPages.flatMap(page=>page.flatMap(run=>run.text.match(/tail\d{5}/gu)??[])),tokens);
+ for(const page of bodyPages)for(const run of page){assert.equal(run.font,"Helvetica");assert.equal(run.size,10.5);assertColor(run.color,"263442");assert.equal(run.x,58);}
+ for(const [index,page]of pages.entries()){
+  assert.ok(page.some(run=>run.text==="PATTERNWORK"));
+  assert.ok(page.some(run=>run.text===`${index+1} / ${pages.length}`));
+ }
+});
+
+test("widow protection preserves quote style and list marker indentation",async()=>{
+ const paragraph=Array.from({length:24},(_,index)=>`styled${String(index).padStart(4,"0")}`).join(" ");
+ for(let fillerCount=34;fillerCount<=44;fillerCount++){
+  const quoteFiller=Array.from({length:fillerCount},(_,index)=>`Quote filler ${index+1}.`).join("\n");
+  const quote=await renderMarkdownPdf(`${quoteFiller}\n> ${paragraph}`,"Quote widow boundary");
+  const pages=inspectPdf(quote.bytes);
+  const fragments=pages.map(page=>page.filter(run=>/styled\d{4}/u.test(run.text))).filter(fragment=>fragment.length);
+  const quoteRuns=fragments.flat();
+  assert.ok(quoteRuns.length>=2);
+  assert.ok(fragments.every(fragment=>fragment.length>=2),`quote retains two lines per page at filler count ${fillerCount}`);
+  assert.deepEqual(quoteRuns.flatMap(run=>run.text.match(/styled\d{4}/gu)??[]),Array.from({length:24},(_,index)=>`styled${String(index).padStart(4,"0")}`));
+  for(const run of quoteRuns){assert.equal(run.font,"Helvetica-Oblique");assertColor(run.color,"526273");assert.equal(run.x,76);}
+ }
+
+ for(let fillerCount=34;fillerCount<=44;fillerCount++){
+  const listFiller=Array.from({length:fillerCount},(_,index)=>`List filler ${index+1}.`).join("\n");
+  const list=await renderMarkdownPdf(`${listFiller}\n- ${paragraph}`,"List widow boundary");
+  const pages=inspectPdf(list.bytes);
+  const fragments=pages.map(page=>page.filter(run=>/styled\d{4}/u.test(run.text))).filter(fragment=>fragment.length);
+  const listRuns=fragments.flat();
+  const markerPages=pages.flatMap((page,index)=>page.some(run=>run.text==="-")?[index]:[]);
+  assert.ok(listRuns.length>=2);
+  assert.ok(fragments.every(fragment=>fragment.length>=2),`list item retains two body lines per page at filler count ${fillerCount}`);
+  assert.equal(markerPages.length,1);
+  assert.equal(markerPages[0],pages.findIndex(page=>page.some(run=>/styled\d{4}/u.test(run.text))),"list marker stays with the item start");
+  assert.deepEqual(listRuns.flatMap(run=>run.text.match(/styled\d{4}/gu)??[]),Array.from({length:24},(_,index)=>`styled${String(index).padStart(4,"0")}`));
+  for(const run of listRuns){assert.equal(run.font,"Helvetica");assertColor(run.color,"263442");assert.equal(run.x,88,"list continuation retains the existing 30-point text indent");}
+  const marker=pages.flat().find(run=>run.text==="-");
+  assert.ok(marker);assert.equal(marker.x,66,"list marker keeps its existing x position");
+ }
+});
+
+test("a heading stays with the opening lines when its short paragraph needs a page break",async()=>{
+ const paragraph=Array.from({length:24},(_,index)=>`heading${String(index).padStart(4,"0")}`).join(" ");
+ for(let fillerCount=34;fillerCount<=44;fillerCount++){
+  const filler=Array.from({length:fillerCount},(_,index)=>`Heading filler ${index+1}.`).join("\n");
+  const rendered=await renderMarkdownPdf(`${filler}\n## Boundary heading\n\n${paragraph}`,"Heading widow boundary");
+  const pages=inspectPdf(rendered.bytes);
+  const headingPage=pages.findIndex(page=>page.some(run=>run.text==="Boundary heading"));
+  const fragments=pages.map(page=>page.filter(run=>/heading\d{4}/u.test(run.text))).filter(fragment=>fragment.length);
+  assert.ok(headingPage>=0);
+  assert.equal(pages.findIndex(page=>page.some(run=>run.text.includes("heading0000"))),headingPage);
+  assert.ok(fragments.every(fragment=>fragment.length>=2),`heading paragraph keeps two lines per page at filler count ${fillerCount}`);
+  assert.ok(pages[headingPage].filter(run=>/heading\d{4}/u.test(run.text)).length>=2,"heading remains with at least two opening lines");
+  assert.ok(pages.every(page=>page.some(run=>run.size>8)),"heading pagination does not add a sparse page");
+ }
+});
+
 test("Markdown thematic breaks render as rules without literal marker text",async()=>{
  const markdown="Opening words.\n\n---\n\nMiddle words.\n\n* * *\n\nLater words.\n\n___\n\nClosing words.\n\n--- ordinary text remains";
  const rendered=await renderMarkdownPdf(markdown,"Thematic breaks");
@@ -122,6 +240,24 @@ test("Markdown thematic breaks render as rules without literal marker text",asyn
  assert.equal(markdownToPlainText(markdown),"Opening words.\nMiddle words.\nLater words.\nClosing words.\n--- ordinary text remains");
  const strokes=rendered.bytes.toString("latin1").match(/^58 [\d.]+ m\n554 [\d.]+ l\nS$/gmu)??[];
  assert.equal(strokes.length,3,"each thematic break must produce a visible horizontal rule");
+});
+
+test("a thematic rule stays with its short three-line notice at page boundaries",async()=>{
+ const notice=Array.from({length:24},(_,index)=>`notice${String(index).padStart(4,"0")}`).join(" ");
+ for(let fillerCount=34;fillerCount<=44;fillerCount++){
+  const filler=Array.from({length:fillerCount},(_,index)=>`Rule filler ${index+1}.`).join("\n");
+  const rendered=await renderMarkdownPdf(`${filler}\n\n---\n\n*${notice}*`,"Short notice rule boundary");
+  const pages=inspectPdf(rendered.bytes);
+  const fragments=pages.map(page=>page.filter(run=>/notice\d{4}/u.test(run.text))).filter(fragment=>fragment.length);
+  const noticeRuns=fragments.flat();
+  assert.equal(noticeRuns.length,3,"fixture is exactly three wrapped notice lines");
+  assert.equal(fragments.length,1,`notice stays together at filler count ${fillerCount}`);
+  const noticePage=pages.findIndex(page=>page.some(run=>/notice\d{4}/u.test(run.text)));
+  assert.deepEqual(rulePageIndexes(rendered.bytes),[noticePage],"rule stays with the notice's opening and final lines");
+  assert.deepEqual(noticeRuns.flatMap(run=>run.text.match(/notice\d{4}/gu)??[]),Array.from({length:24},(_,index)=>`notice${String(index).padStart(4,"0")}`));
+  assert.ok(pages.every(page=>page.some(run=>run.size>8)),"no page contains only its header and footer");
+  assert.ok(noticeRuns.every(run=>run.font==="Helvetica"&&run.size===10.5),"notice keeps its body style");
+ }
 });
 
 test("leading, repeated and trailing blank lines never create empty report pages",async()=>{

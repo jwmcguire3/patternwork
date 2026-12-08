@@ -128,6 +128,86 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
       minimumRemainingPoints = Math.min(minimumRemainingPoints, CONTENT_BOTTOM - doc.y);
     };
 
+    interface WidowPlan {
+      readonly lineCount: number;
+      readonly lineStep: number;
+      readonly moveStart: boolean;
+      readonly reservePageOffsets: ReadonlySet<number>;
+    }
+    const planWidows = (text: string, width: number, lineGap: number, startY = doc.y): WidowPlan => {
+      const lineHeight = doc.currentLineHeight(true);
+      const lineStep = lineHeight + lineGap;
+      const measuredHeight = doc.heightOfString(text, { width, lineGap });
+      const lineCount = Math.max(1, Math.round(measuredHeight / lineStep));
+      const lineCapacity = (maxY: number, y: number) => Math.max(0,
+        Math.floor((maxY - y - lineHeight + 0.02) / lineStep) + 1);
+      const firstCapacity = lineCapacity(doc.page.maxY(), startY);
+      const pageCapacity = lineCapacity(doc.page.maxY(), doc.page.margins.top);
+      const reservePageOffsets = new Set<number>();
+      let remaining = lineCount;
+      let pageOffset = 0;
+      let capacity = firstCapacity;
+      let moveStart = false;
+
+      if (lineCount > 1 && firstCapacity < 2) moveStart = true;
+
+      while (!moveStart && remaining > capacity) {
+        if (remaining - capacity === 1) {
+          if (pageOffset === 0 && lineCount <= 3 && capacity < 3) {
+            // A 2+1 or 1+1 split is clearer when the short block stays intact.
+            moveStart = true;
+            break;
+          }
+          if (capacity >= 3) {
+            // Keep two lines on this page while moving one line to the next.
+            reservePageOffsets.add(pageOffset);
+            capacity -= 1;
+          }
+        }
+        remaining -= capacity;
+        pageOffset += 1;
+        capacity = pageCapacity;
+      }
+      return { lineCount, lineStep, moveStart, reservePageOffsets };
+    };
+
+    const renderParagraph = (
+      text: string,
+      width: number,
+      lineGap: number,
+      render: () => void,
+      startY = doc.y,
+      firstLineOffset = 0,
+    ) => {
+      let plan = planWidows(text, width, lineGap, startY + firstLineOffset);
+      if (plan.moveStart) {
+        doc.addPage();
+        plan = planWidows(text, width, lineGap, doc.y + firstLineOffset);
+      }
+
+      let pageOffset = 0;
+      const touchedPages: Array<{ page: typeof doc.page; bottom: number }> = [];
+      const reserveCurrentPage = (offset: number) => {
+        if (!plan.reservePageOffsets.has(offset)) return;
+        const page = doc.page;
+        touchedPages.push({ page, bottom: page.margins.bottom });
+        page.margins.bottom += plan.lineStep;
+      };
+      const onPageAdded = () => {
+        pageOffset += 1;
+        reserveCurrentPage(pageOffset);
+      };
+
+      reserveCurrentPage(0);
+      doc.on("pageAdded", onPageAdded);
+      try {
+        render();
+      } finally {
+        doc.removeListener("pageAdded", onPageAdded);
+        for (const { page, bottom } of touchedPages) page.margins.bottom = bottom;
+      }
+    };
+
     const markdownLines = normalizeLf(markdown).split("\n");
     for (const [lineIndex, rawLine] of markdownLines.entries()) {
       const line = rawLine.trimEnd();
@@ -143,14 +223,23 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
       if (isThematicBreak(line)) {
         let nextLine = lineIndex + 1;
         while (nextLine < markdownLines.length && !markdownLines[nextLine].trim()) nextLine += 1;
-        doc.font("Helvetica").fontSize(10.5);
         const following = markdownLines[nextLine];
-        const followingHeight = following === undefined ? 0 : Math.max(24, Math.min(
-          doc.heightOfString(stripInlineMarkdown(following), { width: PAGE_WIDTH - MARGIN * 2, lineGap: 3 }),
-          (doc.currentLineHeight(true) + 3) * 2,
-        ));
+        const followingQuote = following === undefined ? false : /^\s*>\s?/u.test(following);
+        const followingList = following === undefined ? false : /^\s*(?:[-*+]\s+|\d+[.)]\s+)/u.test(following);
+        const followingText = following === undefined ? "" : stripInlineMarkdown(following.replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+|>\s?)/u, ""));
+        doc.font(followingQuote ? "Helvetica-Oblique" : "Helvetica").fontSize(10.5);
+        const followingWidth = PAGE_WIDTH - MARGIN * 2 - (followingQuote ? 18 : followingList ? 30 : 0);
+        const followingHeight = following === undefined ? 0 : doc.heightOfString(followingText, { width: followingWidth, lineGap: 3 });
+        const followingMarkerOffset = followingList ? doc.currentLineHeight(true) - doc.currentLineHeight() : 0;
         const blankGap = following === undefined ? 0 : doc.currentLineHeight(true) * 0.35;
-        ensureSpace(12 + blankGap + followingHeight);
+        const anticipatedFollowingY = doc.y + 12 + blankGap;
+        const followingPlan = following === undefined ? undefined : planWidows(followingText, followingWidth, 3, anticipatedFollowingY + followingMarkerOffset);
+        const followingKeepHeight = followingPlan?.moveStart
+          ? followingHeight + followingMarkerOffset
+          : Math.min(followingHeight, (doc.currentLineHeight(true) + 3) * 2 + followingMarkerOffset);
+        const widowAllowance = followingPlan?.reservePageOffsets.has(0) ? followingPlan.lineStep : 0;
+        const breakKeepHeight = 12 + blankGap + Math.max(following === undefined ? 0 : 24, followingKeepHeight + widowAllowance);
+        if (doc.y + breakKeepHeight > doc.page.maxY()) doc.addPage();
         doc.save().strokeColor("#cbd5e1").lineWidth(0.6)
           .moveTo(MARGIN, doc.y + 4).lineTo(PAGE_WIDTH - MARGIN, doc.y + 4).stroke().restore();
         doc.x = MARGIN;
@@ -181,23 +270,40 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
           const nextList = /^\s*(?:[-*+]\s+|\d+[.)]\s+)/u.test(following);
           const followingText = stripInlineMarkdown(following.replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+|>\s?)/u, ""));
           doc.font(nextQuote ? "Helvetica-Oblique" : "Helvetica").fontSize(10.5);
-          const bodyHeight = doc.heightOfString(followingText, { width: PAGE_WIDTH - MARGIN * 2 - (nextQuote ? 18 : nextList ? 30 : 0), lineGap: 3 });
+          const followingWidth = PAGE_WIDTH - MARGIN * 2 - (nextQuote ? 18 : nextList ? 30 : 0);
+          const bodyHeight = doc.heightOfString(followingText, { width: followingWidth, lineGap: 3 });
           // Keep two opening lines rather than the whole paragraph, including the existing paragraph/list start guards.
           const openingHeight = Math.min(bodyHeight, (doc.currentLineHeight(true) + 3) * 2);
           const markerOffset = nextList ? doc.currentLineHeight(true) - doc.currentLineHeight() : 0;
-          followingHeight = blankLineHeight * (nextLine - lineIndex - 1) + Math.max(nextList ? 30 : 24, openingHeight + markerOffset);
+          const precedingBlankHeight = blankLineHeight * (nextLine - lineIndex - 1);
+          const anticipatedBodyY = doc.y + headingGap + headingHeight + precedingBlankHeight;
+          const followingPlan = planWidows(followingText, followingWidth, 3, anticipatedBodyY + markerOffset);
+          const widowAllowance = followingPlan.reservePageOffsets.has(0) ? followingPlan.lineStep : 0;
+          const keptBodyHeight = followingPlan.moveStart ? bodyHeight + markerOffset : openingHeight + markerOffset;
+          followingHeight = precedingBlankHeight + Math.max(nextList ? 30 : 24, keptBodyHeight + widowAllowance);
         }
-        ensureSpace(Math.min(headingGap + headingHeight + followingHeight, CONTENT_BOTTOM - MARGIN));
+        const headingKeepHeight = Math.min(headingGap + headingHeight + followingHeight, CONTENT_BOTTOM - MARGIN);
+        if (doc.y + headingKeepHeight > doc.page.maxY()) doc.addPage();
         doc.y += headingGap;
         doc.font("Helvetica-Bold").fontSize(fontSize).fillColor("#24364b").text(text, { lineGap: 3 });
       } else if (bullet || numbered) {
         ensureSpace(30);
         const marker = bullet ? "-" : `${numbered![1]}.`;
-        doc.font("Helvetica-Bold").fontSize(10.5).fillColor("#315f66").text(marker, MARGIN + 8, doc.y, { width: 18, continued: false });
-        doc.font("Helvetica").fontSize(10.5).fillColor("#263442").text(text, MARGIN + 30, doc.y - doc.currentLineHeight(), { width: PAGE_WIDTH - MARGIN * 2 - 30, lineGap: 3 });
+        const bodyY = doc.y;
+        doc.font("Helvetica-Bold").fontSize(10.5);
+        const markerOffset = doc.currentLineHeight(true) - doc.currentLineHeight();
+        doc.font("Helvetica").fontSize(10.5).fillColor("#263442");
+        renderParagraph(text, PAGE_WIDTH - MARGIN * 2 - 30, 3, () => {
+          doc.font("Helvetica-Bold").fontSize(10.5).fillColor("#315f66").text(marker, MARGIN + 8, doc.y, { width: 18, continued: false });
+          doc.font("Helvetica").fontSize(10.5).fillColor("#263442").text(text, MARGIN + 30, doc.y - doc.currentLineHeight(), { width: PAGE_WIDTH - MARGIN * 2 - 30, lineGap: 3 });
+        }, bodyY, markerOffset);
       } else {
         ensureSpace(24);
-        doc.font(quote ? "Helvetica-Oblique" : "Helvetica").fontSize(10.5).fillColor(quote ? "#526273" : "#263442").text(text, quote ? MARGIN + 18 : MARGIN, doc.y, { width: PAGE_WIDTH - MARGIN * 2 - (quote ? 18 : 0), lineGap: 3, align: "left" });
+        const width = PAGE_WIDTH - MARGIN * 2 - (quote ? 18 : 0);
+        doc.font(quote ? "Helvetica-Oblique" : "Helvetica").fontSize(10.5).fillColor(quote ? "#526273" : "#263442");
+        renderParagraph(text, width, 3, () => {
+          doc.font(quote ? "Helvetica-Oblique" : "Helvetica").fontSize(10.5).fillColor(quote ? "#526273" : "#263442").text(text, quote ? MARGIN + 18 : MARGIN, doc.y, { width, lineGap: 3, align: "left" });
+        });
       }
       renderedLineCount += 1;
       notePosition();
