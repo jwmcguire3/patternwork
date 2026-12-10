@@ -5,6 +5,7 @@ import { SOURCE_MANUSCRIPT_SCHEMA, sourceAnnotationAuthoringSchema } from './pwr
 import { sourceReviewAuthoringSchema } from './pwrp71-source-review.ts';
 import { sourceStagePrompt } from "./pwrp71-source-prompts.ts";
 import { runSourceAuthoredReport } from './pwrp71-source-pipeline.ts';
+import type { SourcePrecisionCorrectionOutcome, SourcePrecisionCorrectionSeed, SourcePrecisionCorrectionStart } from './pwrp71-source-precision-correction.ts';
 import { analystSource, PIPELINE_CALL_LIMIT, type FormulationEnvelope } from "./pwrp71-formulation-core.ts";
 import { createHash } from "node:crypto";
 import type { JsonObject, ReportType, ValidationIssue } from "../../question-engine/types.ts";
@@ -131,9 +132,17 @@ export interface GenerateCanonicalReportOptions {
   readonly reviewRetry?: Pwrp71ReviewRetrySeed;
   /** A new review of a separately derived citation-closed draft; raw provider output stays immutable. */
   readonly citationClosure?: Pwrp71CitationClosureSeed;
+  /** One separately declared diagnostic correction of an accepted Synthesis baseline. */
+  readonly sourcePrecisionCorrection?: SourcePrecisionCorrectionSeed;
+  /** Episode-level audit events have no provider attempt and do not enter its journal. */
+  readonly onPwrp71PrecisionCorrectionEvent?: (event: Pwrp71PrecisionCorrectionEvent) => Promise<void> | void;
   /** Optional audit sink for qualification/debug tooling; production behavior does not depend on it. */
   readonly onPwrp71Event?: (event: Pwrp71GenerationEvent) => Promise<void> | void;
 }
+
+export type Pwrp71PrecisionCorrectionEvent =
+  | { readonly type: "source_precision_correction_started"; readonly reportType: ReportType; readonly correction: SourcePrecisionCorrectionStart }
+  | { readonly type: "source_precision_correction_result"; readonly reportType: ReportType; readonly correction: SourcePrecisionCorrectionOutcome };
 
 export type Pwrp71GenerationEvent =
   | { readonly type: "source_stage_validation"; readonly stage: string; readonly attemptId: string; readonly reportType: ReportType; readonly issues: readonly ValidationIssue[] }
@@ -170,7 +179,17 @@ function failure(
   return { ok: false, failure: { reportType, code, message, issues, usages, retryable } };
 }
 
-export async function generateCanonicalReport(options: GenerateCanonicalReportOptions): Promise<ReportGenerationOutcome> {
+export async function generateCanonicalReport(options: GenerateCanonicalReportOptions): Promise<ReportGenerationOutcome & { readonly sourcePrecisionCorrection?: SourcePrecisionCorrectionOutcome }> {
+  if (options.sourcePrecisionCorrection && (options.contractVersion !== "v7.1" || options.reportType !== "SYNTHESIS"
+    || options.formulationSeed || options.continuation || options.reviewRetry || options.citationClosure)) {
+    return failure(options.reportType, "precision_correction_scope", "A declared precision correction requires v7.1 Synthesis and cannot be combined with another recovery entry.", [], []);
+  }
+  if (options.sourcePrecisionCorrection && [options.sourcePrecisionCorrection.baselineReviewAttemptId,
+    (options.sourcePrecisionCorrection.baselineArtifact?.source_annotation as JsonObject | undefined)?.author_attempt_id,
+    (options.sourcePrecisionCorrection.baselineArtifact?.source_annotation as JsonObject | undefined)?.annotation_attempt_id]
+    .some(id => typeof id === "string" && id.startsWith(`${options.invocationKey}:`))) {
+    return failure(options.reportType, "precision_correction_identity", "The declared correction needs a new invocation identity distinct from its historical baseline.", [], []);
+  }
   const pwrp71 = options.contractVersion === "v7.1" ? options.pwrp71 : undefined;
   if (options.contractVersion === "v7.1") {
     const bindingIssues = validatePwrp71GenerationBinding(options.reportType, pwrp71);
@@ -301,6 +320,7 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
       const sourceRecord = buildSourceAnswerRecord(pwrp71.packet, providerInput.authored_question_context as JsonObject);
       const staged = await runSourceAuthoredReport({
         reportType: options.reportType, packet: pwrp71.packet, source: pwrp71.source, sourceRecord, acceptedLayers,
+        precisionCorrection: options.sourcePrecisionCorrection,
         privacyIdentityContext: options.privacyIdentityContext,
         canonicalSource: analystSource(answerInput) as JsonObject,
         call: async (stage, data, mode) => {
@@ -330,12 +350,20 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
         onRepair: async (triggerAttemptId, _target, issueCount) => {
           await options.onPwrp71Event?.({type: 'repair_decision', triggerAttemptId, reportType: options.reportType, reason: 'review_revise', issueCount});
         },
+        onPrecisionCorrectionStart: async correction => {
+          await options.onPwrp71PrecisionCorrectionEvent?.({ type: 'source_precision_correction_started', reportType: options.reportType, correction });
+        },
+        onPrecisionCorrectionResult: async correction => {
+          await options.onPwrp71PrecisionCorrectionEvent?.({ type: 'source_precision_correction_result', reportType: options.reportType, correction });
+        },
         onDiagnostics: async (stage, attemptId, issues) => {
           await options.onPwrp71Event?.({type: 'source_stage_validation', stage, attemptId, reportType: options.reportType, issues});
         },
       });
-      if (!staged.ok) return failure(options.reportType, staged.code, staged.message, staged.issues, usages);
-      return {ok: true, value: {reportType: options.reportType, artifact: staged.artifact, usage: totalUsage(usages)}};
+      if (!staged.ok) return { ...failure(options.reportType, staged.code, staged.message, staged.issues, usages),
+        ...(staged.precisionCorrection ? { sourcePrecisionCorrection: staged.precisionCorrection } : {}) };
+      return {ok: true, value: {reportType: options.reportType, artifact: staged.artifact, usage: totalUsage(usages)},
+        ...(staged.precisionCorrection ? { sourcePrecisionCorrection: staged.precisionCorrection } : {})};
     }
     // Older report contracts retain their original repair/escalation behavior.
     // PWRP 7.1 returned above and cannot enter the retired combined-writer path.

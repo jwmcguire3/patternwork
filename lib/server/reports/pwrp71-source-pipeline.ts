@@ -8,6 +8,7 @@ import type { Pwrp71StructuralReviewReceipt } from "./pwrp71-review.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 import { acceptedLayerManuscripts, acceptedLayerSources, sourceLayerIssues, type AcceptedSourceLayers } from "./pwrp71-source-layers.ts";
+import { beginSourcePrecisionCorrection, type SourcePrecisionCorrectionOutcome, type SourcePrecisionCorrectionSeed, type SourcePrecisionCorrectionStart } from "./pwrp71-source-precision-correction.ts";
 
 export type SourceStage = "manuscript" | "annotation" | "source_review";
 export type SourceCallMode = "initial" | "format_correction" | "semantic_repair" | "review_after_repair";
@@ -25,11 +26,15 @@ export interface SourceAuthoredReportOptions {
   readonly sourceRecord: JsonObject;
   readonly canonicalSource: JsonObject;
   readonly acceptedLayers?: AcceptedSourceLayers;
+  /** Explicit diagnostic entry; precision-only acceptance never triggers this automatically. */
+  readonly precisionCorrection?: SourcePrecisionCorrectionSeed;
   readonly privacyIdentityContext?: ProviderPrivacyIdentityContext;
   readonly call: (stage: SourceStage, data: JsonObject, mode: SourceCallMode) => Promise<SourceResponse>;
   readonly onAnnotation?: (artifact: Pwrp71ReportArtifact, attemptId: string) => SideEffect;
   readonly onReview?: (receipt: Pwrp71StructuralReviewReceipt, attemptId: string) => SideEffect;
   readonly onRepair?: (triggerAttemptId: string, target: RepairTarget, issueCount: number) => SideEffect;
+  readonly onPrecisionCorrectionStart?: (start: SourcePrecisionCorrectionStart) => SideEffect;
+  readonly onPrecisionCorrectionResult?: (result: SourcePrecisionCorrectionOutcome) => SideEffect;
   readonly onDiagnostics?: (stage: SourceStage, attemptId: string, issues: readonly ValidationIssue[]) => SideEffect;
 }
 
@@ -38,9 +43,10 @@ interface Failure {
   readonly code: string;
   readonly message: string;
   readonly issues: readonly ValidationIssue[];
+  readonly precisionCorrection?: SourcePrecisionCorrectionOutcome;
 }
 
-export type SourceAuthoredReportResult = { readonly ok: true; readonly artifact: Pwrp71ReportArtifact; readonly receipt: Pwrp71StructuralReviewReceipt } | Failure;
+export type SourceAuthoredReportResult = { readonly ok: true; readonly artifact: Pwrp71ReportArtifact; readonly receipt: Pwrp71StructuralReviewReceipt; readonly precisionCorrection?: SourcePrecisionCorrectionOutcome } | Failure;
 type StageSuccess<T> = { readonly ok: true; readonly value: T; readonly attemptId: string };
 type StageResult<T> = StageSuccess<T> | Failure;
 type StageOutput = { readonly raw: JsonObject; readonly providerSafe: JsonObject; readonly attemptId: string };
@@ -94,6 +100,18 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     canonicalSource: options.canonicalSource, privacyIdentityContext: options.privacyIdentityContext,
   });
   const attemptIds = new Set<string>();
+  let correctionStart: SourcePrecisionCorrectionStart | undefined;
+  let correctionSeed: SourcePrecisionCorrectionSeed | undefined;
+  if (options.precisionCorrection) {
+    const checked = beginSourcePrecisionCorrection(options.precisionCorrection, { reportType, packet, source, sourceRecord, canonicalSource, acceptedLayers });
+    if (!checked.ok) return failure("precision_correction_seed", "The declared correction seed does not match its verified baseline and current inputs.", checked.issues);
+    correctionStart = checked.value;
+    correctionSeed = structuredClone(options.precisionCorrection);
+    const annotation = object(correctionSeed.baselineArtifact.source_annotation);
+    for (const id of [correctionSeed.baselineReviewAttemptId, annotation?.author_attempt_id, annotation?.annotation_attempt_id]) {
+      if (typeof id === "string") attemptIds.add(id);
+    }
+  }
   const layerIssues = sourceLayerIssues(reportType, acceptedLayers, packet, source);
   if (layerIssues.length) return failure("accepted_layers_invalid", "Current accepted layer sources are required before authoring.", layerIssues);
   const layerInput: JsonObject = reportType === "SYNTHESIS" ? { accepted_layer_sources: acceptedLayerSources(acceptedLayers) } : {};
@@ -214,6 +232,36 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     });
     if (result.ok) await options.onReview?.(structuredClone(result.value), result.attemptId);
     return result;
+  }
+
+  if (correctionSeed && correctionStart) {
+    const seed = correctionSeed;
+    await options.onPrecisionCorrectionStart?.(structuredClone(correctionStart));
+    const complete = async (status: SourcePrecisionCorrectionOutcome["status"], fields: JsonObject = {}, receipt?: Pwrp71StructuralReviewReceipt) => {
+      const result: SourcePrecisionCorrectionOutcome = { episode_id: seed.episodeId, status, correction_assessment: "pending",
+        historical_baseline_preserved: true,
+        precision_notes: (receipt?.review.issues as JsonObject[] | undefined ?? []).filter(row => row.disposition === "precision_note"), ...fields };
+      await options.onPrecisionCorrectionResult?.(structuredClone(result));
+      return result;
+    };
+    const stop = async (failed: Failure): Promise<Failure> => ({ ...failed, precisionCorrection: await complete("failed", { failure_code: failed.code }) });
+    const previous = String(seed.baselineArtifact.draft.manuscript);
+    const revised = await write({ previous_manuscript: previous,
+      repair: sourceRepairBrief(seed.baselineReceipt.review, seed.baselineArtifact, canonicalSource) }, "semantic_repair");
+    if (!revised.ok) return stop(revised);
+    if (revised.value === previous) return stop(failure("manuscript_unchanged", "The declared correction returned the accepted baseline unchanged."));
+    const candidate = await annotate(revised, {}, "initial");
+    if (!candidate.ok) return stop(candidate);
+    const judged = await review(candidate.value, "review_after_repair");
+    if (!judged.ok) return stop(judged);
+    const accepted = judged.value.verdict === "accept";
+    const precisionCorrection = await complete(accepted ? "candidate_accepted" : "candidate_rejected", {
+      candidate_report_id: candidate.value.report_id, candidate_verdict: judged.value.verdict,
+      candidate_manuscript_sha256: String(judged.value.reviewed_manuscript_sha256), candidate_review_sha256: judged.value.review_sha256,
+    }, judged.value);
+    if (accepted) return { ok: true, artifact: candidate.value, receipt: judged.value, precisionCorrection };
+    return { ...failure(judged.value.verdict === "invalid_input" ? "source_invalid" : "precision_correction_rejected",
+      "The fresh review rejected the single declared correction; the historical accepted baseline is preserved.", reviewerProblems(judged.value)), precisionCorrection };
   }
 
   let manuscript = await write({}, "initial");
