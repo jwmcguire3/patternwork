@@ -4,6 +4,8 @@ The corrected article resolves the five original V124 precision findings without
 
 The production workflow did not reach acceptance. Repair and fresh annotation completed through Codex CLI Sol 6.1 xhigh. The review request encountered “Selected model is at capacity”; the transport guard stopped the CLI when it attempted a sampling retry. There is no completed fresh review or approved PDF. This testing failure is separate from the assessment of the manuscript that was actually produced.
 
+V129 subsequently accepted and delivered the exact corrected article through a separately qualified review-only continuation. That later result does not rewrite V128's failure. See [the V129 comparison and remaining source note](ellis-synthesis-review-v129-comparison.md).
+
 ## What was tested
 
 This was one declared correction of the exact historically accepted V124 Synthesis, **More Than Finding the Words**, using its original five findings. It was not fresh first authorship or a new five-report suite. The full source and exact accepted IFS, State and Attachment layers were supplied. The writer received the existing repair brief and the dedicated repair commission supported by V120. No target passage, root editorial advice or hand-edited article entered generation.

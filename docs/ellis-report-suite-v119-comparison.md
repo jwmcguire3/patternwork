@@ -100,6 +100,8 @@ Repair and fresh annotation completed. The ordinary review call then encountered
 
 ## Evidence
 
+V129 subsequently completed a review-only continuation of the corrected Synthesis: two exact qualified response replays, one fresh source review, ordinary acceptance and a four-page canonical PDF. The manuscript is unchanged from V128, so its retained richness and broader composition limitations remain. One new nonblocking note qualifies an inherited categorical claim about permission restoring speech; it does not undo the five original corrections. See [the V129 comparison](ellis-synthesis-review-v129-comparison.md). This is neither fresh whole-suite authorship nor target-level quality across all five reports.
+
 - Prospective continuation protocol: `docs/report-suite-v119-continuation-protocol.md`.
 - Prepared manifest: `.codex-temp/v119-report-suite-prepared.json`, SHA256 `ae82dadb46ed33688f3d6d1433eb96bb7b30ad5561cfc4cbee638066306b1a93`.
 - IFS first manuscript: SHA256 `e397327dc98c0d004755b1e4021f40e4552e387a570ff213eab9b960f9014c67`.
