@@ -1,7 +1,7 @@
 {
   "report_release": "PWRP-7.1.0-candidate.1",
   "kind": "content_binding_not_approval",
-  "content_binding": "87c42e798c3a14732c64099a99909bd14468355d0af65ab0865e74f1f08a94fd",
+  "content_binding": "5c5ff0eb013d6b0ed57e192d0c5cfb1d51f44ffbfec5581a034af9c4b764bdd9",
   "files": {
     "contracts/ADDED_CHANNELS.md": "181010878a5955f3912498054e3520a9c192ebc72014d0277c978851d2dbfbde",
     "contracts/CONSTRUCT_GUIDE.md": "9261618dbb8a1fa4390e198fd18965c98728cf8ac7fb56228b49adf601308632",
@@ -28,6 +28,7 @@
     "prompts/14_IFS_SOURCE_REVIEW_PROMPT.md": "4c9f2df3f133af65492c4609515e98fe7b2e951ca909bc3ea24f3e2c2956092c",
     "prompts/15_SOURCE_ANNOTATION_PROMPT.md": "a4821a69f7ad5b3e108680b526d228936e2c62933c517ae0e6517ff3113d6da7",
     "prompts/16_SOURCE_REVIEW_PROMPT.md": "b558245fb1034bfd0a17a7f15127014e3cbd68a307706cd9dfbcfbc1d03005bf",
+    "prompts/17_SOURCE_REPAIR_PROMPT.md": "ae2fc02db812ce58a2c96c968d4632e0d27b07ee828b363c6434df88555e66c0",
     "schemas/report_draft.schema.json": "ee0c893153bdfb65323695bd5bcc662021ebe80361ca2b2716ceacd7f3a9b77a",
     "schemas/report_formulation.schema.json": "9e28e38562d91fd0bd6add97927cdeb5c2886ee0def8b615f7e75e42bbe67030",
     "schemas/report_narrative.schema.json": "91bc71e04119466a5d00ce99d9d4d56e8bf45df99a66b2822f8249b9e384c00a",

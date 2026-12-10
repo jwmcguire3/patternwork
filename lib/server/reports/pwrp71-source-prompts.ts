@@ -3,8 +3,6 @@ import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 
 type SourcePromptStage = "manuscript" | "manuscript_repair" | "annotation" | "source_review";
 
-const MAP_REPAIR_AUTHORITY = "The source record remains the factual authority. The repair brief is a reviewer's assessment, not additional evidence. Resolve its supported concerns against the source without adopting unsupported premises in its wording. Preserve grounded ordinary interpretations and unaffected richness.";
-
 const authorKeys = {
   MAP: "mapping", IFS: "ifsAuthor", PV: "state", ATT: "attachment", SYNTHESIS: "synthesis",
 } as const;
@@ -22,10 +20,8 @@ function section(text: string, heading: string): string {
 
 /** Each stage receives its own brief and only the current report lens. */
 export function sourceStagePrompt(source: Pwrp71SourcePackage, reportType: ReportType, stage: SourcePromptStage): string {
-  if (stage === "manuscript" || stage === "manuscript_repair") {
-    const author = source.prompts[authorKeys[reportType]];
-    return reportType === "MAP" && stage === "manuscript_repair" ? `${author}\n\n${MAP_REPAIR_AUTHORITY}` : author;
-  }
+  if (stage === "manuscript_repair") return source.prompts.sourceRepair;
+  if (stage === "manuscript") return source.prompts[authorKeys[reportType]];
   if (reportType === "IFS") return stage === "annotation" ? source.prompts.ifsAnnotation : source.prompts.ifsSourceReviewer;
   const prompt = stage === "annotation" ? source.prompts.sourceAnnotation : source.prompts.sourceReviewer;
   return `${section(prompt, "SHARED")}\n\n${reportType} LENS\n\n${section(prompt, reportType)}`;

@@ -8,7 +8,7 @@ import { PWQE51_RELEASE_IDENTITY } from "../../question-engine/pwqe51-source.ts"
 
 export const PWRP71_SOURCE_DIRECTORY = "reporting" as const;
 export const PWRP71_RELEASE_MANIFEST_PATH = `${PWRP71_SOURCE_DIRECTORY}/contracts/report_release_manifest.json` as const;
-export const PWRP71_RELEASE_MANIFEST_SHA256 = "cd098d1a47396bd61357fbc989aa157eb5e5962785b09be4e2f078449d1fa4ab" as const;
+export const PWRP71_RELEASE_MANIFEST_SHA256 = "c25e6003c8a80d25fe31fd9053cca42134abd6def5c89bda78e4b7ef29ad6026" as const;
 
 export const PWRP71_PROMPT_FILES = {
   shared: "prompts/00_SHARED_REPORT_PROMPT_v7.md",
@@ -28,6 +28,7 @@ export const PWRP71_PROMPT_FILES = {
   ifsSourceReviewer: "prompts/14_IFS_SOURCE_REVIEW_PROMPT.md",
   sourceAnnotation: "prompts/15_SOURCE_ANNOTATION_PROMPT.md",
   sourceReviewer: "prompts/16_SOURCE_REVIEW_PROMPT.md",
+  sourceRepair: "prompts/17_SOURCE_REPAIR_PROMPT.md",
 } as const;
 
 export type Pwrp71PromptKey = keyof typeof PWRP71_PROMPT_FILES;
@@ -256,7 +257,9 @@ async function loadPackage(workspaceRoot: string): Promise<Pwrp71SourcePackage> 
   }
   const prompts = Object.fromEntries(Object.keys(PWRP71_PROMPT_FILES).map((key, index) => [key, promptValues[index]])) as Record<Pwrp71PromptKey, string>;
   for (const [key, prompt] of Object.entries(prompts)) {
-    if (!prompt.trim() || !prompt.startsWith("#")) throw new Error(`PWRP 7.1 prompt ${key} is empty or not Markdown.`);
+    if (!prompt.trim() || (key !== "sourceRepair" && !prompt.startsWith("#"))) {
+      throw new Error(`PWRP 7.1 prompt ${key} is empty or has an invalid format.`);
+    }
   }
   try {
     const ajv = new Ajv2020({ allErrors: true, strict: false });
