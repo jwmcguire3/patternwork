@@ -92,6 +92,12 @@ The pair completed on 10 December with one valid response per condition and no r
 
 Do not promote the five Synthesis notes to blockers merely to obtain a correction. After evaluating the repair assignment, a separate bounded correction episode can test whether the existing repair route can resolve those supported notes while preserving the accepted baseline and unaffected insight. Permission to correct is distinct from permission to withhold delivery. No automatic additional editor or precision-note trigger has been installed.
 
+## V128: accepted-note correction, interrupted at fresh review
+
+The separate correction entry used the tested repair commission and all five original Synthesis precision findings without turning them into delivery blockers. The model corrected all five meanings, and independent whole-source/craft assessment found no meaningful loss of richness or insight. Twenty-four of thirty body paragraphs and the ending remained unchanged. This preserves existing quality while leaving most of the explanatory prose gap intact.
+
+Repair and fresh annotation completed. The ordinary review call then encountered model capacity; the guard stopped its attempted sampling retry. No current review verdict or approved PDF exists. Independent terminal qualification preserved the two completed requests and the failed third request, and the exact temporary context was restored. See [the complete correction comparison](ellis-synthesis-correction-v128-comparison.md). The proposed continuation reuses the exact qualified manuscript and annotation through the current generator and makes only a separately admitted fresh review call; it does not redraw the article or modify production.
+
 ## Evidence
 
 - Prospective continuation protocol: `docs/report-suite-v119-continuation-protocol.md`.
