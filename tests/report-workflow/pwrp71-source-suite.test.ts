@@ -183,10 +183,45 @@ test("reader ambiguity in inherited repeated labels can still trigger the bounde
   assert.equal((result.value.artifact as Pwrp71ReportArtifact).draft.manuscript,clear);
 });
 
-test("an unmapped inherited source defect stops Synthesis upstream and survives format correction", async () => {
+test("a repairable inherited fidelity error reaches ordinary manuscript repair with provenance intact", async () => {
+  for (const claimIds of [[], ["C1"]]) {
+    const layers = await acceptedSourceLayers(); const saved = structuredClone(layers);
+    const value = await sourceFixture("SYNTHESIS", layers);
+    const unsupported = manuscript.replace("This portrait calls the response Pause.", "Pause proves that someone else made the response possible.");
+    const issue = {id:"inherited-meaning",disposition:"blocking",category:"fidelity",owner:"manuscript",anchor_ids:["paragraph-1"],evidence_ids:[value.observationId],
+      problem:"The inherited interpretation attributes the response to someone else, beyond the original answer.",
+      reader_impact:"The reader would understand another person's action as the cause of the response.",
+      requested_change:"Correct the attribution from the original answer while preserving the supported portrait.",
+      layer_references:[{report_type:"IFS",claim_ids:claimIds}]};
+    const criticism: JsonObject = {...sourceAcceptance,verdict:"revise",revision_target:"manuscript",
+      quality_assessment:{source_fidelity:"revise",richness:"adequate",prose:"adequate"},issues:[issue]};
+    let authors=0,reviews=0; const requests:OpenRouterGenerationRequest[]=[]; const recorded:JsonObject[]=[];
+    const result = await generateCanonicalReport(sourceOptions(value,sourceProvider(value,request => {
+      if(request.schemaName.includes("_manuscript_")) return {manuscript:++authors===1?unsupported:manuscript};
+      if(request.schemaName.includes("_source_review_")&&++reviews===1) return criticism;
+    },request => {requests.push(request);}), {onPwrp71Event: event => {
+      if(event.type === "review_receipt") recorded.push(event.receipt.review as JsonObject);
+    }}));
+    assert.equal(result.ok,true,JSON.stringify(result)); if(!result.ok) continue;
+    assert.equal(requests.length,6); assert.equal(authors,2); assert.equal(reviews,2);
+    assert.deepEqual(recorded[0].issues,[issue],"the blocking finding and layer provenance remain in the review record");
+    const repair = requestData(requests[3]);
+    assert.equal(repair.previous_manuscript,unsupported);
+    assert.equal(repair.repair.problems[0].problem,issue.problem);
+    assert.equal(repair.repair.problems[0].requested_change,issue.requested_change);
+    assert.deepEqual(repair.repair.problems[0].passages,["Pause proves that someone else made the response possible."]);
+    assert.deepEqual(repair.source_record,requestData(requests[0]).source_record,"repair retains the complete original source");
+    assert.equal((result.value.artifact as Pwrp71ReportArtifact).draft.manuscript,manuscript);
+    assert.deepEqual(layers,saved,"correcting Synthesis never mutates the accepted layer drafts");
+    assert.deepEqual(sourceReviewCorrectionIssues(criticism,criticism),[]);
+    assert.ok(sourceReviewCorrectionIssues(criticism,{...criticism,issues:[{...issue,layer_references:[]}]}).length);
+  }
+});
+
+test("a reviewer-declared unusable source still stops Synthesis and preserves inherited provenance", async () => {
   const layers = await acceptedSourceLayers(); const value = await sourceFixture("SYNTHESIS", layers); let calls = 0;
   const issue = {id:"layer-defect",disposition:"blocking",category:"source_invalid",owner:"source",anchor_ids:[],evidence_ids:[value.observationId],
-    problem:"The inherited article makes a consequential unsupported assertion.",reader_impact:"The combined report would inherit a false central explanation.",requested_change:"Resolve this meaning in IFS first.",
+    problem:"The layer's central account has an unresolved occurrence identity, and the original answers cannot establish which experience it describes.",reader_impact:"Correcting the combined account would require guessing which experience belongs to this layer meaning.",requested_change:"Resolve the input identity before generating a combined account.",
     layer_references:[{report_type:"IFS",claim_ids:[]}]};
   const rejected: JsonObject = {...sourceAcceptance,verdict:"invalid_input",revision_target:"source",issues:[issue]};
   const result = await generateCanonicalReport(sourceOptions(value, sourceProvider(value, request => request.schemaName.includes("_source_review_") ? rejected : undefined, () => {calls++;})));

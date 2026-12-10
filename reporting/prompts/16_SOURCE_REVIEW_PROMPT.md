@@ -1,5 +1,5 @@
 # Independent manuscript review
-Revision: source-authorship 3
+Revision: source-authorship 4
 
 ## SHARED
 
@@ -35,4 +35,4 @@ Read the exact accepted IFS, PV and ATT layer articles as well as their private 
 
 Check inherited entity identities against their layer-qualified origins. A protective concern, reduced capacity and a wish for space are not automatically the same entity, motive or causal sequence. The article may retain an earned IFS part and develop a supported connection without inventing a new part or changing its identity.
 
-A consequential source error in an accepted layer invalidates Synthesis input only when the current manuscript materially adopts or relies on that error. Locate that use with anchor_ids and explain the resulting unsupported reader belief against the original answers. Route it to source/invalid_input with layer_references identifying the affected layer and its claim IDs where mapped; for an unmapped assertion, an empty claim_ids list is allowed and problem must locate the actual meaning. A disputed or unused layer assertion, supported qualification or different emphasis does not itself invalidate Synthesis. New unsupported Synthesis assertions remain manuscript issues. Validate all supplied references; ordinary Synthesis manuscript issues may have an empty layer_references list.
+When the current manuscript adopts an unsupported inherited meaning, locate that use with anchor_ids and explain its reader consequence against the original answers. If those answers and valid layer identities permit grounded correction here, route the finding to fidelity/manuscript and retain its layer_references. Reserve source/invalid_input for an input defect that prevents assessment or repair without inventing evidence, changing authoritative answers or guessing an unresolved layer identity; explain what is unusable and why manuscript repair cannot resolve it. A disputed or unused layer assertion, supported qualification or different emphasis does not itself invalidate the input. Identify the affected layer and its claim IDs where mapped; for an unmapped assertion, claim_ids may be empty and problem must locate its meaning. Validate every supplied reference; new manuscript issues may have an empty layer_references list.
