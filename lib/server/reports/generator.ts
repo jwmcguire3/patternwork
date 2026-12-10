@@ -5,7 +5,7 @@ import { SOURCE_MANUSCRIPT_SCHEMA, sourceAnnotationAuthoringSchema } from './pwr
 import { sourceReviewAuthoringSchema } from './pwrp71-source-review.ts';
 import { sourceStagePrompt } from "./pwrp71-source-prompts.ts";
 import { runSourceAuthoredReport } from './pwrp71-source-pipeline.ts';
-import type { SourcePrecisionCorrectionOutcome, SourcePrecisionCorrectionSeed, SourcePrecisionCorrectionStart } from './pwrp71-source-precision-correction.ts';
+import { supportsSourcePrecisionCorrection, type SourcePrecisionCorrectionOutcome, type SourcePrecisionCorrectionSeed, type SourcePrecisionCorrectionStart } from './pwrp71-source-precision-correction.ts';
 import { analystSource, PIPELINE_CALL_LIMIT, type FormulationEnvelope } from "./pwrp71-formulation-core.ts";
 import { createHash } from "node:crypto";
 import type { JsonObject, ReportType, ValidationIssue } from "../../question-engine/types.ts";
@@ -180,9 +180,9 @@ function failure(
 }
 
 export async function generateCanonicalReport(options: GenerateCanonicalReportOptions): Promise<ReportGenerationOutcome & { readonly sourcePrecisionCorrection?: SourcePrecisionCorrectionOutcome }> {
-  if (options.sourcePrecisionCorrection && (options.contractVersion !== "v7.1" || options.reportType !== "SYNTHESIS"
+  if (options.sourcePrecisionCorrection && (options.contractVersion !== "v7.1" || !supportsSourcePrecisionCorrection(options.reportType)
     || options.formulationSeed || options.continuation || options.reviewRetry || options.citationClosure)) {
-    return failure(options.reportType, "precision_correction_scope", "A declared precision correction requires v7.1 Synthesis and cannot be combined with another recovery entry.", [], []);
+    return failure(options.reportType, "precision_correction_scope", "A declared precision correction requires a supported v7.1 baseline and cannot be combined with another recovery entry.", [], []);
   }
   if (options.sourcePrecisionCorrection && [options.sourcePrecisionCorrection.baselineReviewAttemptId,
     (options.sourcePrecisionCorrection.baselineArtifact?.source_annotation as JsonObject | undefined)?.author_attempt_id,

@@ -20,10 +20,11 @@ import { acceptedSourceLayers, manuscript, requestData, sourceAcceptance, source
 let episode = 0;
 const corrected = manuscript.replace("the response Pause.", "the response Pause, allowing a little room to choose.");
 const layersPromise = acceptedSourceLayers();
-async function baseline() {
-  const layers = await layersPromise, value = await sourceFixture("SYNTHESIS", layers);
-  const notes = Array.from({ length: 5 }, (_, i) => ({ id: `SYN-0${i + 1}`, disposition: "precision_note", category: "fidelity", owner: "manuscript",
-    anchor_ids: ["paragraph-1"], evidence_ids: [value.observationId], layer_references: i === 3 ? [{ report_type: "IFS", claim_ids: ["C1"] }] : [],
+async function baseline(reportType: "SYNTHESIS" | "PV" = "SYNTHESIS") {
+  const layers = reportType === "SYNTHESIS" ? await layersPromise : {}, value = await sourceFixture(reportType, layers);
+  const notes = Array.from({ length: reportType === "SYNTHESIS" ? 5 : 2 }, (_, i) => ({ id: `${reportType === "SYNTHESIS" ? "SYN" : "PV"}-0${i + 1}`, disposition: "precision_note", category: "fidelity", owner: "manuscript",
+    anchor_ids: ["paragraph-1"], evidence_ids: [value.observationId],
+    ...(reportType === "SYNTHESIS" ? { layer_references: i === 3 ? [{ report_type: "IFS", claim_ids: ["C1"] }] : [] } : {}),
     problem: `Original located concern ${i + 1}.`, reader_impact: `Original reader meaning ${i + 1}.`, requested_change: `Original correction ${i + 1}.` }));
   const requests: OpenRouterGenerationRequest[] = [], events: (Pwrp71GenerationEvent | Pwrp71PrecisionCorrectionEvent)[] = [];
   const outcome = await generateCanonicalReport(sourceOptions(value, sourceProvider(value, request =>
@@ -33,12 +34,12 @@ async function baseline() {
   const reviewEvent = events.find(event => event.type === "review_receipt");
   assert.ok(reviewEvent?.type === "review_receipt");
   const artifact = outcome.value.artifact as Pwrp71ReportArtifact, receipt = reviewEvent.receipt as Pwrp71StructuralReviewReceipt;
-  const context = { reportType: "SYNTHESIS" as const, packet: value.packet, source: value.reportSource, acceptedLayers: layers,
+  const context = { reportType, packet: value.packet, source: value.reportSource, acceptedLayers: layers,
     sourceRecord: requestData(requests[0]).source_record as JsonObject, canonicalSource: requestData(requests[1]).source as JsonObject };
   const seed = () => issueSourcePrecisionCorrectionSeed({ ...context, episodeId: `precision-fixture-${++episode}`, baselineArtifact: artifact,
     baselineReceipt: receipt, baselineReviewAttemptId: reviewEvent.attemptId, baselineRunBindingSha256: digest({ fixture: "accepted" }),
     compatibility: { kind: "current_validated_fixture" } });
-  return { value, layers, notes, requests, events, artifact, receipt, seed };
+  return { value, layers, notes, requests, events, artifact, receipt, seed, context, reviewEvent };
 }
 const baselinePromise = baseline();
 
@@ -62,13 +63,13 @@ async function runCorrection(base: Awaited<typeof baselinePromise>, seed: Source
   return { result, requests, events };
 }
 
-test("a declared correction uses exactly repair, fresh annotation and fresh review with all five original concerns", async () => {
-  const base = await baselinePromise, seed = base.seed();
+for (const reportType of ["SYNTHESIS", "PV"] as const) test(`${reportType} declared correction uses only repair, fresh annotation and fresh review with all original concerns`, async () => {
+  const base = reportType === "SYNTHESIS" ? await baselinePromise : await baseline(reportType), seed = base.seed();
   const saved = structuredClone({ artifact: base.artifact, receipt: base.receipt, layers: base.layers, seed });
   const { result, requests, events } = await runCorrection(base, seed);
   assert.equal(result.ok, true, JSON.stringify(result)); if (!result.ok) return;
   assert.equal(requests.length, 3);
-  assert.equal(requests[0].system, sourceStagePrompt(base.value.reportSource, "SYNTHESIS", "manuscript_repair"));
+  assert.equal(requests[0].system, sourceStagePrompt(base.value.reportSource, reportType, "manuscript_repair"));
   assert.match(requests[0].idempotencyKey, /:repair:/u); assert.match(requests[2].idempotencyKey, /:review_after_repair:/u);
   const repair = requestData(requests[0]);
   assert.equal(repair.previous_manuscript, manuscript);
@@ -87,13 +88,21 @@ test("a declared correction uses exactly repair, fresh annotation and fresh revi
   assert.equal((artifact.source_annotation as Row).author_attempt_id, requests[0].idempotencyKey);
   assert.equal((artifact.source_annotation as Row).annotation_attempt_id, requests[1].idempotencyKey);
   assert.equal(artifact.source_manifest_sha256, base.value.reportSource.manifestSha256);
-  const checked = validateCurrentPwrp71Artifact({ value: artifact, reportType: "SYNTHESIS", packet: base.value.packet,
+  const checked = validateCurrentPwrp71Artifact({ value: artifact, reportType, packet: base.value.packet,
     source: base.value.reportSource, snapshotId: String(base.value.packet.snapshot_id), acceptedLayers: base.layers });
   assert.equal(checked.ok, true, JSON.stringify(checked.issues));
   const reviewed = events.find(event => event.type === "review_receipt"); assert.ok(reviewed?.type === "review_receipt");
   assert.equal(validateSourceReview({ value: reviewed.receipt.review, artifact, packet: base.value.packet,
     source: base.value.reportSource, acceptedLayers: base.layers }).ok, true);
   assert.deepEqual({ artifact: base.artifact, receipt: base.receipt, layers: base.layers, seed }, saved);
+  assert.equal(base.requests.length, 3, "ordinary precision-only acceptance does not trigger correction");
+  assert.deepEqual(base.receipt.review.issues, base.notes);
+  if (reportType === "PV") {
+    assert.equal(repair.accepted_layer_manuscripts, undefined);
+    assert.equal(requestData(requests[1]).accepted_layer_sources, undefined);
+    assert.equal(requestData(requests[2]).accepted_layer_sources, undefined);
+    assert.ok(base.notes.every(note => !Object.hasOwn(note, "layer_references")));
+  }
 });
 
 test("copied, tampered, stale and reused seeds stop before a correction provider call", async () => {
@@ -126,6 +135,44 @@ test("a declared correction cannot use another contract, lens, historical invoca
       invocationKey: "scope-negative", sourcePrecisionCorrection: base.seed(), ...extra,
     }));
     assert.equal(result.ok, false); assert.equal(calls, 0);
+  }
+});
+
+test("PV correction rejects a different lens, missing notes, inherited layers and changed annotation rules before dispatch", async () => {
+  const base = await baseline("PV");
+  const issueSeed = (extra: Row) => issueSourcePrecisionCorrectionSeed({ ...base.context, episodeId: `pv-negative-${++episode}`,
+    baselineArtifact: base.artifact, baselineReceipt: base.receipt, baselineReviewAttemptId: base.reviewEvent.attemptId,
+    baselineRunBindingSha256: digest({ fixture: "accepted" }), compatibility: { kind: "current_validated_fixture" }, ...extra });
+  assert.throws(() => issueSeed({ reportType: "SYNTHESIS" }), /matching the requested report type/u);
+  const missing = structuredClone(base.receipt);
+  (missing.review.issues as Row[]).pop();
+  (missing as Row).review_sha256 = digest(missing.review);
+  assert.throws(() => issueSeed({ baselineReceipt: missing }), /every original precision note/u);
+  const layers = await layersPromise;
+  assert.throws(() => issueSeed({ acceptedLayers: layers }), /Only Synthesis/u);
+  const changedSource = { ...base.value.reportSource, prompts: { ...base.value.reportSource.prompts,
+    sourceAnnotation: base.value.reportSource.prompts.sourceAnnotation.replace("## SHARED", "## SHARED\n\nChanged annotation rule.") } };
+  assert.throws(() => issueSeed({ source: changedSource }), /annotation rules/u);
+  const wrongLens = await generateCanonicalReport(sourceOptions((await baselinePromise).value,
+    sourceProvider((await baselinePromise).value, () => { throw new Error("Mismatched seed must not dispatch."); }), {
+      invocationKey: "pv-seed-wrong-lens", sourcePrecisionCorrection: base.seed(),
+    }));
+  assert.equal(wrongLens.ok, false);
+});
+
+test("PV precision correction stops after its fresh review even when concerns remain or it is rejected", async () => {
+  const base = await baseline("PV"), original = structuredClone(base.receipt);
+  for (const blocking of [false, true]) {
+    const judgment = blocking
+      ? { ...sourceAcceptance, verdict: "revise", revision_target: "manuscript",
+          quality_assessment: { source_fidelity: "revise", richness: "adequate", prose: "adequate" },
+          issues: [{ ...base.notes[0], disposition: "blocking" }] }
+      : { ...sourceAcceptance, issues: base.notes };
+    const run = await runCorrection(base, base.seed(), request => request.schemaName.includes("_source_review_") ? judgment : undefined);
+    assert.equal(run.result.ok, !blocking, JSON.stringify(run.result));
+    assert.equal(run.requests.length, 3);
+    assert.equal(run.requests.filter(request => request.schemaName.includes("_manuscript_")).length, 1);
+    assert.deepEqual(base.receipt, original);
   }
 });
 

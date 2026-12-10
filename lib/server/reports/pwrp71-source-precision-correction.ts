@@ -2,17 +2,42 @@ import { createHash } from "node:crypto";
 import type { JsonObject, ReportType, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
 import { assertProviderPayloadPrivacy } from "../openrouter/privacy-boundary.ts";
 import { digest, plain, rows } from "./pwrp71-formulation-core.ts";
-import { parseSourceManuscript } from "./pwrp71-source-annotation.ts";
+import { annotationRulesDigest, parseSourceManuscript } from "./pwrp71-source-annotation.ts";
 import { acceptedLayerBindings, sourceLayerIssues, type AcceptedSourceLayers } from "./pwrp71-source-layers.ts";
 import { validateSourceReview } from "./pwrp71-source-review.ts";
 import type { Pwrp71StructuralReviewReceipt } from "./pwrp71-review.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import { validatePwrp71ReportDraft, type Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 
-export const SOURCE_PRECISION_CORRECTION_CONTRACT = "pwrp71-accepted-synthesis-precision-correction-1";
+export const SOURCE_PRECISION_CORRECTION_CONTRACT = "pwrp71-accepted-report-precision-correction-2";
 export const V124_PRECISION_BASELINE_MANIFEST = "cd098d1a47396bd61357fbc989aa157eb5e5962785b09be4e2f078449d1fa4ab";
 export const V124_PRECISION_BASELINE_MANUSCRIPT = "7d589a97648def7042e2b64bb90b26e1c62e4b63a5b02e784a91442e314a65a3";
-const NOTE_IDS = ["SYN-01", "SYN-02", "SYN-03", "SYN-04", "SYN-05"];
+export const V119_PV_PRECISION_BASELINE_MANIFEST = "fec24d7b0be779359aaccb18d63fac52c5553bbcacfd03513ee54867ed49da48";
+export const V119_PV_PRECISION_BASELINE_MANUSCRIPT = "dbbafc5ff305be9b793191a9e2ad723e9869870512a23e228cb3dd65734a1740";
+// Explicit diagnostic profiles, not a general historical-artifact acceptance route.
+// Each loader must separately prove qualified history and current source compatibility.
+const BASELINES = {
+  SYNTHESIS: {
+    noteIds: ["SYN-01", "SYN-02", "SYN-03", "SYN-04", "SYN-05"],
+    manifest: V124_PRECISION_BASELINE_MANIFEST, manuscript: V124_PRECISION_BASELINE_MANUSCRIPT,
+    artifact: "90a3abb2df5b61437ddf82c9431c4fbe8dd1f846dc0b8551cd70108e6df62fbe",
+    receipt: "94c2f1a9b947c91d2711f5d046aa831b6835942d95b7cdf29a6346bec0014664",
+    review: "7fe171ccc6fca390bc5f636eee585d53cd6b2a65934fbb7a81bf83534a27ca16",
+    compatibility: "qualified_v124_commission_only",
+  },
+  PV: {
+    noteIds: ["PV-01", "PV-02"],
+    manifest: V119_PV_PRECISION_BASELINE_MANIFEST, manuscript: V119_PV_PRECISION_BASELINE_MANUSCRIPT,
+    artifact: "f451b6072ad254d268101f0468aa233258132a76a1d416cbe743f0ba31203661",
+    receipt: "15d9c08f116d16f1d8e85e46ad659e6b466cd656c717c2a51f4f1ce00fc0c6b5",
+    review: "d2a0e69a928744449c55d0ab7e175cee6cc3070adece7d743ba0ffa00d6d5460",
+    compatibility: "qualified_v119_pv_source_compatible",
+  },
+} as const;
+
+export function supportsSourcePrecisionCorrection(reportType: ReportType): reportType is keyof typeof BASELINES {
+  return Object.hasOwn(BASELINES, reportType);
+}
 const shaText = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
 const problem = (code: string, path: string, message: string): ValidationIssue => ({ code, path, message });
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
@@ -76,8 +101,11 @@ function baselineIssues(input: SourcePrecisionCorrectionContext, seed: SourcePre
   const mismatch = (message: string) => issues.push(problem("precision_correction_binding", "$.sourcePrecisionCorrection", message));
   try { assertProviderPayloadPrivacy({ manuscript: draft.manuscript, review }); }
   catch { issues.push(problem("respondent_privacy", "$.sourcePrecisionCorrection", "The correction baseline failed the local privacy boundary.")); }
-  if (input.reportType !== "SYNTHESIS" || artifact.report_type !== "SYNTHESIS" || draft.report_type !== "SYNTHESIS") mismatch("A declared precision correction requires a Synthesis baseline.");
+  if (!supportsSourcePrecisionCorrection(input.reportType) || artifact.report_type !== input.reportType || draft.report_type !== input.reportType) {
+    mismatch("A declared precision correction requires a supported baseline matching the requested report type.");
+  }
   if (!parsed.ok || digest(parsed.value.anchors) !== digest(annotation.anchors)) mismatch("The accepted baseline anchors must reproduce its exact manuscript.");
+  if (bindings.annotation_rules_sha256 !== annotationRulesDigest(input.source, input.reportType)) mismatch("The baseline annotation rules must remain compatible with the current report lens.");
   const { digests: _digests, ...artifactPayload } = artifact;
   const { content_sha256: _content, ...annotationPayload } = annotation;
   if (artifact.artifact_type !== "pwrp71_report" || digest(artifactPayload) !== artifact.digests.artifact_sha256
@@ -97,7 +125,8 @@ function baselineIssues(input: SourcePrecisionCorrectionContext, seed: SourcePre
   }
   if (artifact.snapshot_id !== input.packet.snapshot_id || artifact.evidence_sha256 !== input.packet.content_sha256
     || artifact.release_id !== input.packet.release_id || digest(bindings.accepted_layer_bindings) !== digest(acceptedLayerBindings(input.acceptedLayers))) mismatch("The current evidence and exact accepted layers must match the baseline.");
-  if (notes.length !== NOTE_IDS.length || notes.some((note, i) => note.id !== NOTE_IDS[i]) || digest(notes) !== seed.issueArraySha256) mismatch("Carry all five original precision notes in their accepted order.");
+  const noteIds = supportsSourcePrecisionCorrection(input.reportType) ? BASELINES[input.reportType].noteIds : [];
+  if (notes.length !== noteIds.length || notes.some((note, i) => note.id !== noteIds[i]) || digest(notes) !== seed.issueArraySha256) mismatch("Carry every original precision note in its accepted order for the declared baseline.");
   const anchors = new Set(rows(annotation.anchors).map(anchor => anchor.anchor_id));
   const observations = new Map(rows(input.packet.observations).map(observation => [observation.id, observation]));
   const live = new Set(rows(input.packet.administration_provenance).map(row => row.live_response_id));
@@ -108,15 +137,15 @@ function baselineIssues(input: SourcePrecisionCorrectionContext, seed: SourcePre
       || !Array.isArray(note.anchor_ids) || note.anchor_ids.length === 0 || note.anchor_ids.some((id: unknown) => !anchors.has(id))
       || !Array.isArray(note.evidence_ids) || note.evidence_ids.length === 0 || note.evidence_ids.some((id: unknown) => {
         const observation = observations.get(id); return !observation || !live.has(observation.response_id) || stale.has(observation.response_id);
-      }) || !Array.isArray(note.layer_references)) mismatch("Every original precision note must retain valid passage, live evidence and layer references.");
+      }) || (input.reportType === "SYNTHESIS" ? !Array.isArray(note.layer_references) : note.layer_references !== undefined)) mismatch("Every original precision note must retain valid passage, live evidence and lens-appropriate layer references.");
     for (const ref of rows(note.layer_references)) {
       const claims = new Set(rows(input.acceptedLayers[String(ref.report_type)]?.claims).map(claim => claim.id));
       if (!input.acceptedLayers[String(ref.report_type)] || !Array.isArray(ref.claim_ids) || ref.claim_ids.some((id: unknown) => !claims.has(id))) mismatch("An original precision note has an unresolved inherited layer claim.");
     }
   }
-  const current = validatePwrp71ReportDraft({ value: draft, reportType: "SYNTHESIS", snapshotId: String(input.packet.snapshot_id), packet: input.packet, source: input.source, acceptedLayers: input.acceptedLayers });
+  const current = validatePwrp71ReportDraft({ value: draft, reportType: input.reportType, snapshotId: String(input.packet.snapshot_id), packet: input.packet, source: input.source, acceptedLayers: input.acceptedLayers });
   if (!current.ok) issues.push(...current.issues);
-  issues.push(...sourceLayerIssues("SYNTHESIS", input.acceptedLayers, input.packet, input.source));
+  issues.push(...sourceLayerIssues(input.reportType, input.acceptedLayers, input.packet, input.source));
   return issues;
 }
 
@@ -133,19 +162,21 @@ export function issueSourcePrecisionCorrectionSeed(input: SourcePrecisionCorrect
     compatibility: input.compatibility, inputBindingSha256: contextBinding(input), issueArraySha256: digest(input.baselineReceipt.review.issues) });
   const issues = baselineIssues(input, seed);
   if (issues.length) throw new Error(`Invalid precision correction seed: ${JSON.stringify(issues)}`);
-  // Current fixtures require complete current artifact/review validation. The historical
-  // route is restricted to the exact qualified V124 pair, verified by the loader.
+  // Current fixtures require complete current artifact/review validation. Historical
+  // inputs must match an exact qualified diagnostic profile, verified by its loader.
   if (seed.baselineArtifact.source_manifest_sha256 === input.source.manifestSha256) {
     const review = validateSourceReview({ value: seed.baselineReceipt.review, artifact: seed.baselineArtifact,
       packet: input.packet, source: input.source, acceptedLayers: input.acceptedLayers });
     if (!review.ok || digest(review.value) !== digest(seed.baselineReceipt)) throw new Error("The current correction baseline does not have its exact validated acceptance receipt.");
-  } else if (seed.baselineArtifact.source_manifest_sha256 !== V124_PRECISION_BASELINE_MANIFEST
-    || digest(seed.baselineArtifact) !== "90a3abb2df5b61437ddf82c9431c4fbe8dd1f846dc0b8551cd70108e6df62fbe"
-    || digest(seed.baselineReceipt) !== "94c2f1a9b947c91d2711f5d046aa831b6835942d95b7cdf29a6346bec0014664"
-    || shaText(String(seed.baselineArtifact.draft.manuscript)) !== V124_PRECISION_BASELINE_MANUSCRIPT
-    || seed.baselineReceipt.review_sha256 !== "7fe171ccc6fca390bc5f636eee585d53cd6b2a65934fbb7a81bf83534a27ca16"
-    || input.compatibility.kind !== "qualified_v124_commission_only") {
-    throw new Error("Historical correction inputs require the verified fixed V124 acceptance and declared commission-only compatibility.");
+  } else {
+    if (!supportsSourcePrecisionCorrection(input.reportType)) throw new Error("Unsupported historical correction profile.");
+    const baseline = BASELINES[input.reportType];
+    if (seed.baselineArtifact.source_manifest_sha256 !== baseline.manifest
+      || digest(seed.baselineArtifact) !== baseline.artifact || digest(seed.baselineReceipt) !== baseline.receipt
+      || shaText(String(seed.baselineArtifact.draft.manuscript)) !== baseline.manuscript
+      || seed.baselineReceipt.review_sha256 !== baseline.review || input.compatibility.kind !== baseline.compatibility) {
+      throw new Error("Historical correction inputs require their exact qualified acceptance and declared source compatibility.");
+    }
   }
   issued.set(seed, digest(seed));
   return seed;
