@@ -27,3 +27,15 @@ Independent qualification of the original V119 terminal, exact history extension
 ## Current limits
 
 At publication this is an adopted correction design, not an implemented or tested fix. There has been one observed census failure and no census retry. The diagnosis does not reset that history. Report composition, repair preservation, review calibration and completion of Synthesis remain separate work.
+
+## Prospective Windows qualification
+
+After the focused offline tests pass and the implementation stops changing, root will make one bounded, zero-model qualification with these declared observations:
+
+| Case | Expected result | What it establishes |
+| --- | --- | --- |
+| Default acquisition against the real pinned Codex CLI full path | PASS, otherwise stop and retain evidence | Current complete Windows census can establish the selected image is absent. |
+| Default acquisition against the currently executing Node full path | FAIL with `NATIVE_PROCESS_ACTIVE`, including this worker's PID | A real, positively observed pinned image is rejected. This expected failure does not qualify that process as absent. |
+| Actual current Node row with only its path deliberately masked, against a verified nonexistent alternative `node.exe` path; use the real Windows resolver | PASS with one exact-identity resolution to the actual different Node path | The real resolver can bind the same live process identity across queries. Acquisition masking is explicitly artificial, not a naturally occurring missing-path failure. |
+
+Each case retains its structured receipt. The third case records the original safe process row and the exact masking operation; it introduces no model call, process launch/kill, prior-PID whitelist or exited-process exception. Any unexpected result ends this qualification with failure and no automatic repeat. None of these observations identifies V119's missing row or repairs its original failed status. Future real runner calls use the default acquisition/resolver without the qualification injection.
