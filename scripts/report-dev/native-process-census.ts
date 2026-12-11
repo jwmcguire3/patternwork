@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { closeSync, ftruncateSync, fsyncSync, openSync, writeSync } from "node:fs";
 import path from "node:path";
 
@@ -66,6 +67,12 @@ export interface NativeProcessCensusRequest {
   binaryPath: string;
   phase: string;
   receiptPath: string;
+}
+
+/** Present only after the exact final receipt was written, flushed and closed. */
+export interface NativeProcessCensusReceiptFinalization {
+  path: string;
+  sha256: string;
 }
 
 export interface NativeProcessCensusReceipt {
@@ -441,7 +448,7 @@ function receiptPath(value: unknown): string | null {
   }
 }
 
-function persistReceipt(fd: number, receipt: NativeProcessCensusReceipt): void {
+function persistReceipt(fd: number, receipt: NativeProcessCensusReceipt): string {
   const encoded = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`, "utf8");
   if (encoded.byteLength > maximumReceiptBytes) throw new CensusBackendError("RECEIPT_PERSIST_FAILED");
   ftruncateSync(fd, 0);
@@ -450,13 +457,14 @@ function persistReceipt(fd: number, receipt: NativeProcessCensusReceipt): void {
     written += writeSync(fd, encoded, written, encoded.byteLength - written, written);
   }
   fsyncSync(fd);
+  return createHash("sha256").update(encoded).digest("hex");
 }
 
-function publicError(code: typeof NATIVE_PROCESS_ACTIVE | typeof NATIVE_PROCESS_CENSUS_UNAVAILABLE): Error & { code: string } {
+function publicError(code: typeof NATIVE_PROCESS_ACTIVE | typeof NATIVE_PROCESS_CENSUS_UNAVAILABLE, receiptFinalization?: NativeProcessCensusReceiptFinalization): Error & { code: string; receiptFinalization?: NativeProcessCensusReceiptFinalization } {
   const message = code === NATIVE_PROCESS_ACTIVE
     ? "Pinned native process remains active; root must resolve exclusive ownership."
     : "Pinned-image process census unavailable; root must check the complete execution context.";
-  return Object.assign(new Error(message), { code });
+  return Object.assign(new Error(message), { code, ...(receiptFinalization ? { receiptFinalization } : {}) });
 }
 
 /**
@@ -641,8 +649,9 @@ export function assertNoNativeProcess(
   receipt.status = finalCode ? "FAIL" : "PASS";
   if (finalCode) receipt.failureCode = finalCode;
 
+  let receiptSha256: string;
   try {
-    persistReceipt(activeReceiptFd, receipt);
+    receiptSha256 = persistReceipt(activeReceiptFd, receipt);
   } catch {
     try {
       closeSync(activeReceiptFd);
@@ -658,7 +667,8 @@ export function assertNoNativeProcess(
     throw publicError(NATIVE_PROCESS_CENSUS_UNAVAILABLE);
   }
 
-  if (finalCode === NATIVE_PROCESS_ACTIVE) throw publicError(NATIVE_PROCESS_ACTIVE);
-  if (finalCode) throw publicError(NATIVE_PROCESS_CENSUS_UNAVAILABLE);
+  const receiptFinalization = { path: targetReceiptPath, sha256: receiptSha256 };
+  if (finalCode === NATIVE_PROCESS_ACTIVE) throw publicError(NATIVE_PROCESS_ACTIVE, receiptFinalization);
+  if (finalCode) throw publicError(NATIVE_PROCESS_CENSUS_UNAVAILABLE, receiptFinalization);
   return receipt;
 }
