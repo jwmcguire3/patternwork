@@ -20,9 +20,10 @@ import { acceptedSourceLayers, manuscript, requestData, sourceAcceptance, source
 let episode = 0;
 const corrected = manuscript.replace("the response Pause.", "the response Pause, allowing a little room to choose.");
 const layersPromise = acceptedSourceLayers();
-async function baseline(reportType: "SYNTHESIS" | "PV" = "SYNTHESIS") {
+async function baseline(reportType: "SYNTHESIS" | "PV" | "ATT" = "SYNTHESIS") {
   const layers = reportType === "SYNTHESIS" ? await layersPromise : {}, value = await sourceFixture(reportType, layers);
-  const notes = Array.from({ length: reportType === "SYNTHESIS" ? 5 : 2 }, (_, i) => ({ id: `${reportType === "SYNTHESIS" ? "SYN" : "PV"}-0${i + 1}`, disposition: "precision_note", category: "fidelity", owner: "manuscript",
+  const noteIds = reportType === "SYNTHESIS" ? ["SYN-01", "SYN-02", "SYN-03", "SYN-04", "SYN-05"] : reportType === "PV" ? ["PV-01", "PV-02"] : ["F01"];
+  const notes = noteIds.map((id, i) => ({ id, disposition: "precision_note", category: "fidelity", owner: "manuscript",
     anchor_ids: ["paragraph-1"], evidence_ids: [value.observationId],
     ...(reportType === "SYNTHESIS" ? { layer_references: i === 3 ? [{ report_type: "IFS", claim_ids: ["C1"] }] : [] } : {}),
     problem: `Original located concern ${i + 1}.`, reader_impact: `Original reader meaning ${i + 1}.`, requested_change: `Original correction ${i + 1}.` }));
@@ -63,7 +64,7 @@ async function runCorrection(base: Awaited<typeof baselinePromise>, seed: Source
   return { result, requests, events };
 }
 
-for (const reportType of ["SYNTHESIS", "PV"] as const) test(`${reportType} declared correction uses only repair, fresh annotation and fresh review with all original concerns`, async () => {
+for (const reportType of ["SYNTHESIS", "PV", "ATT"] as const) test(`${reportType} declared correction uses only repair, fresh annotation and fresh review with all original concerns`, async () => {
   const base = reportType === "SYNTHESIS" ? await baselinePromise : await baseline(reportType), seed = base.seed();
   const saved = structuredClone({ artifact: base.artifact, receipt: base.receipt, layers: base.layers, seed });
   const { result, requests, events } = await runCorrection(base, seed);
@@ -97,7 +98,7 @@ for (const reportType of ["SYNTHESIS", "PV"] as const) test(`${reportType} decla
   assert.deepEqual({ artifact: base.artifact, receipt: base.receipt, layers: base.layers, seed }, saved);
   assert.equal(base.requests.length, 3, "ordinary precision-only acceptance does not trigger correction");
   assert.deepEqual(base.receipt.review.issues, base.notes);
-  if (reportType === "PV") {
+  if (reportType !== "SYNTHESIS") {
     assert.equal(repair.accepted_layer_manuscripts, undefined);
     assert.equal(requestData(requests[1]).accepted_layer_sources, undefined);
     assert.equal(requestData(requests[2]).accepted_layer_sources, undefined);
@@ -138,9 +139,9 @@ test("a declared correction cannot use another contract, lens, historical invoca
   }
 });
 
-test("PV correction rejects a different lens, missing notes, inherited layers and changed annotation rules before dispatch", async () => {
-  const base = await baseline("PV");
-  const issueSeed = (extra: Row) => issueSourcePrecisionCorrectionSeed({ ...base.context, episodeId: `pv-negative-${++episode}`,
+for (const reportType of ["PV", "ATT"] as const) test(`${reportType} correction rejects a different lens, missing notes, inherited layers and changed annotation rules before dispatch`, async () => {
+  const base = await baseline(reportType);
+  const issueSeed = (extra: Row) => issueSourcePrecisionCorrectionSeed({ ...base.context, episodeId: `${reportType}-negative-${++episode}`,
     baselineArtifact: base.artifact, baselineReceipt: base.receipt, baselineReviewAttemptId: base.reviewEvent.attemptId,
     baselineRunBindingSha256: digest({ fixture: "accepted" }), compatibility: { kind: "current_validated_fixture" }, ...extra });
   assert.throws(() => issueSeed({ reportType: "SYNTHESIS" }), /matching the requested report type/u);
@@ -155,13 +156,13 @@ test("PV correction rejects a different lens, missing notes, inherited layers an
   assert.throws(() => issueSeed({ source: changedSource }), /annotation rules/u);
   const wrongLens = await generateCanonicalReport(sourceOptions((await baselinePromise).value,
     sourceProvider((await baselinePromise).value, () => { throw new Error("Mismatched seed must not dispatch."); }), {
-      invocationKey: "pv-seed-wrong-lens", sourcePrecisionCorrection: base.seed(),
+      invocationKey: `${reportType}-seed-wrong-lens`, sourcePrecisionCorrection: base.seed(),
     }));
   assert.equal(wrongLens.ok, false);
 });
 
-test("PV precision correction stops after its fresh review even when concerns remain or it is rejected", async () => {
-  const base = await baseline("PV"), original = structuredClone(base.receipt);
+for (const reportType of ["PV", "ATT"] as const) test(`${reportType} precision correction stops after its fresh review even when concerns remain or it is rejected`, async () => {
+  const base = await baseline(reportType), original = structuredClone(base.receipt);
   for (const blocking of [false, true]) {
     const judgment = blocking
       ? { ...sourceAcceptance, verdict: "revise", revision_target: "manuscript",

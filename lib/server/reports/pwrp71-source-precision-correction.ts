@@ -9,11 +9,13 @@ import type { Pwrp71StructuralReviewReceipt } from "./pwrp71-review.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import { validatePwrp71ReportDraft, type Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 
-export const SOURCE_PRECISION_CORRECTION_CONTRACT = "pwrp71-accepted-report-precision-correction-2";
+export const SOURCE_PRECISION_CORRECTION_CONTRACT = "pwrp71-accepted-report-precision-correction-3";
 export const V124_PRECISION_BASELINE_MANIFEST = "cd098d1a47396bd61357fbc989aa157eb5e5962785b09be4e2f078449d1fa4ab";
 export const V124_PRECISION_BASELINE_MANUSCRIPT = "7d589a97648def7042e2b64bb90b26e1c62e4b63a5b02e784a91442e314a65a3";
 export const V119_PV_PRECISION_BASELINE_MANIFEST = "fec24d7b0be779359aaccb18d63fac52c5553bbcacfd03513ee54867ed49da48";
 export const V119_PV_PRECISION_BASELINE_MANUSCRIPT = "dbbafc5ff305be9b793191a9e2ad723e9869870512a23e228cb3dd65734a1740";
+export const V121_ATT_PRECISION_BASELINE_MANIFEST = "fec24d7b0be779359aaccb18d63fac52c5553bbcacfd03513ee54867ed49da48";
+export const V121_ATT_PRECISION_BASELINE_MANUSCRIPT = "e9b818783e85299993b959678480ff6b174cde703b579432e3d565f0e19189d2";
 // Explicit diagnostic profiles, not a general historical-artifact acceptance route.
 // Each loader must separately prove qualified history and current source compatibility.
 const BASELINES = {
@@ -32,6 +34,14 @@ const BASELINES = {
     receipt: "15d9c08f116d16f1d8e85e46ad659e6b466cd656c717c2a51f4f1ce00fc0c6b5",
     review: "d2a0e69a928744449c55d0ab7e175cee6cc3070adece7d743ba0ffa00d6d5460",
     compatibility: "qualified_v119_pv_source_compatible",
+  },
+  ATT: {
+    noteIds: ["F01"],
+    manifest: V121_ATT_PRECISION_BASELINE_MANIFEST, manuscript: V121_ATT_PRECISION_BASELINE_MANUSCRIPT,
+    artifact: "14e381d9a38e85528e1dc6a93806ed16da71b8212dc0b7dad10e6c78a019aa12",
+    receipt: "49d70f38b633535f5353683e2c999d60e110e4b26cd95bd3131e984a062382d5",
+    review: "235f97f47b48b7073614ffb65c7e274946ad103f78b969c3ce6653af55d5828e",
+    compatibility: "qualified_v121_att_source_compatible",
   },
 } as const;
 
