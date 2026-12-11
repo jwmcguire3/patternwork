@@ -65,6 +65,19 @@ async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: u
   return { result, calls, saved, canonicalSource, sourceRecord, diagnostics, repairs };
 }
 
+test("private occurrence references do not cause an extra annotation repair", async () => {
+  const privateAnnotation = structuredClone(annotation);
+  privateAnnotation.claims[0].scope.description = "The response in occ-1.";
+  privateAnnotation.claims[0].rationale = "Direct support from occ-1.";
+  const { result, calls } = await execute([{ manuscript: original }, privateAnnotation, accepted]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(calls.map(call => call.stage), ["manuscript", "annotation", "source_review"]);
+  if (result.ok) {
+    assert.equal(result.artifact.draft.manuscript, original);
+    assert.doesNotMatch(result.artifact.report_markdown, /occ-1/u);
+  }
+});
+
 test("source-first IFS accepts in three calls with exact prose and private annotation", async () => {
   const { result, calls, saved, sourceRecord, canonicalSource } = await execute([{ manuscript: original }, annotation, accepted]);
   assert.equal(result.ok, true, JSON.stringify(result));

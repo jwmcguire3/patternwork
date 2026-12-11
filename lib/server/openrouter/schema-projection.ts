@@ -27,8 +27,35 @@ export function projectOpenRouterStrictSchema(value: unknown): unknown {
     ]));
   if (!("type" in projected)) {
     const inferredType = inferPrimitiveEnumType(projected);
-    if (inferredType) return { type: inferredType, ...projected };
+    if (inferredType) projected.type = inferredType;
   }
+  return projectQuotedStringChoices(projected);
+}
+
+/**
+ * Some strict-output grammars reject quotes and newlines in enum/const literals.
+ * An anchored, escaped pattern expresses the same finite string set on the wire.
+ * The original schema and identifiers remain unchanged for local validation.
+ */
+function projectQuotedStringChoices(schema: Record<string, unknown>): Record<string, unknown> {
+  const values = Array.isArray(schema.enum)
+    ? schema.enum
+    : Object.hasOwn(schema, "const") ? [schema.const] : undefined;
+  if (schema.type !== "string" || !values?.length
+    || !values.every((value): value is string => typeof value === "string")
+    || !values.some(value => /["\r\n]/u.test(value))) return schema;
+
+  // Intersect an existing pattern/const rather than overwrite its restriction.
+  const priorPattern = typeof schema.pattern === "string" ? new RegExp(schema.pattern, "u") : undefined;
+  const allowed = [...new Set(values)].filter(value =>
+    (!Object.hasOwn(schema, "const") || value === schema.const) && (!priorPattern || priorPattern.test(value)));
+  if (!allowed.length) throw new Error("Strict string choices have no value satisfying their existing constraints.");
+  const escaped = allowed.map(value => value
+    .replace(/[\\^$.*+?()[\]{}|]/gu, "\\$&")
+    .replace(/["\u0000-\u001f\u2028\u2029]/gu, character => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")));
+  const projected: Record<string, unknown> = { ...schema, pattern: "^(?:" + escaped.join("|") + ")$" };
+  delete projected.enum;
+  delete projected.const;
   return projected;
 }
 

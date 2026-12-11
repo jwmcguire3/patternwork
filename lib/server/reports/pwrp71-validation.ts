@@ -73,33 +73,14 @@ function packetBindingIssues(packet: JsonObject, snapshotId: string): Validation
 }
 
 
-function validateReaderTextDoesNotExposeOccurrenceIds(draft: Record<string, unknown>, packet: Record<string, unknown>, issues: ValidationIssue[]): void {
+function validateReaderTextDoesNotExposeOccurrenceIds(reportMarkdown: string, packet: Record<string, unknown>, issues: ValidationIssue[]): void {
   const occurrenceIds = rows(packet.episodes).map((episode) => episode.id).filter((id): id is string => typeof id === "string" && id.length > 0);
-  const readerText: Array<{ path: string; value: unknown }> = [
-    { path: "$.manuscript", value: draft.manuscript },
-    { path: "$.title", value: draft.title },
-    ...rows(draft.sections).flatMap((section, index) => [
-      { path: `$.sections[${index}].heading`, value: section.heading },
-      { path: `$.sections[${index}].text`, value: section.text },
-    ]),
-    ...rows(draft.claims).flatMap((claim, index) => [
-      { path: `$.claims[${index}].text`, value: claim.text },
-      { path: `$.claims[${index}].rationale`, value: claim.rationale },
-      { path: `$.claims[${index}].scope.description`, value: record(claim.scope)?.description },
-      ...(Array.isArray(claim.remaining_uncertainty) ? claim.remaining_uncertainty.map((value, itemIndex) => ({ path: `$.claims[${index}].remaining_uncertainty[${itemIndex}]`, value })) : []),
-    ]),
-    ...rows(draft.name_registry).map((name, index) => ({ path: `$.name_registry[${index}].name`, value: name.name })),
-    ...(Array.isArray(draft.reflection_questions) ? draft.reflection_questions.map((value, index) => ({ path: `$.reflection_questions[${index}]`, value })) : []),
-  ];
-  for (const { path: textPath, value } of readerText) {
-    if (typeof value !== "string") continue;
-    for (const occurrenceId of occurrenceIds) {
-      const escaped = occurrenceId.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-      const identifierToken = new RegExp(`(?:^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, "iu");
-      if (identifierToken.test(value)) {
-        issues.push(issue("reader_internal_occurrence_id", textPath, "Reader-facing text must use contextual labels instead of internal occurrence identifiers."));
-        break;
-      }
+  for (const occurrenceId of occurrenceIds) {
+    const escaped = occurrenceId.replace(/[\\^$.*+?()[\]{}|]/gu, "\\$&");
+    const identifierToken = new RegExp("(?:^|[^\\p{L}\\p{N}_])" + escaped + "(?=$|[^\\p{L}\\p{N}_])", "iu");
+    if (identifierToken.test(reportMarkdown)) {
+      issues.push(issue("reader_internal_occurrence_id", "$.report_markdown", "Reader-facing text must use contextual labels instead of internal occurrence identifiers."));
+      break;
     }
   }
 }
@@ -160,11 +141,11 @@ export function validatePwrp71ReportDraft(input: {
     issues.push(issue("draft_binding", "$", "Draft release, report type, packet, evidence, or snapshot does not match its prepared source."));
   }
   validatePwrp71ClaimGraph(draft, packet, issues, false, input.acceptedLayers);
-  validateReaderTextDoesNotExposeOccurrenceIds(draft, packet, issues);
+  const reportMarkdown = renderPwrp71Markdown(draft);
+  validateReaderTextDoesNotExposeOccurrenceIds(reportMarkdown, packet, issues);
   validateManuscriptDoesNotExposeSourceIds(draft, packet, issues);
   if (issues.length) return { ok: false, issues };
 
-  const reportMarkdown = renderPwrp71Markdown(draft);
   const identity = { report_release: draft.report_release, release_id: draft.release_id, snapshot_id: draft.snapshot_id, report_type: draft.report_type, evidence_sha256: draft.evidence_sha256, draft };
   const reportId = `pwrp71_${sha256(identity).slice(0, 28)}`;
   const withoutDigests = {

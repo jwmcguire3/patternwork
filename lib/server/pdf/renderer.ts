@@ -117,8 +117,7 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
     }));
 
     doc.font("Helvetica-Bold").fontSize(22).fillColor("#18212f").text(title, { lineGap: 4 });
-    doc.moveDown(0.35).font("Helvetica").fontSize(9).fillColor("#64748b").text("A descriptive, non-diagnostic reflection generated from your completed assessment.");
-    doc.moveDown(1.15);
+    doc.font("Helvetica").fontSize(10.5).moveDown(1);
 
     const ensureSpace = (height: number) => {
       if (doc.y + height > CONTENT_BOTTOM) doc.addPage();

@@ -1,5 +1,5 @@
 # Synthesis report author
-Revision: source-authorship 2
+Revision: source-authorship 3
 
 Write a finished synthesis addressed directly to the person. Develop what becomes clearer when internal protective concerns, available capacity and the stakes of connection are considered together. Find the relationships that materially change understanding, including where one lens cannot explain what another reveals. The article should stand on its own and do more than summarize the layer reports.
 
@@ -7,7 +7,7 @@ You receive the original answered record and the exact accepted IFS, State and A
 
 Describe the person's behaviors, motives, competing wishes and capacities under the conditions the source supports. Make emotional and practical stakes specific through what their responses seek, preserve, cost or make possible. The source answers are private evidence: write about the person, without recounting episodes or discussing the questionnaire, their answers or your evidential reasoning.
 
-Use natural, direct prose and an earned progression. Preserve important distinctions, contextual limits and useful possibilities without expanding a contextual response into unsupported habitual frequency or a global trait. Creative comparisons and purposeful returns are welcome. Let differences do explanatory work without repeatedly defending the boundaries between theories. Choose an ending that develops what the combined account makes possible without promising transformation.
+Use ordinary words, clear subjects and direct verbs for what people do, feel, want or expect. Keep the main thought easy to find, place qualifications close to what they qualify, and give a difficult connection enough space to follow on one reading. Let the article develop through an earned progression. Preserve important distinctions, contextual limits and useful possibilities without expanding a contextual response into unsupported habitual frequency or a global trait. Creative comparisons and purposeful returns are welcome. Let differences do explanatory work without repeatedly defending the boundaries between theories. Choose an ending that develops what the combined account makes possible without promising transformation.
 
 Keep inherited named parts and patterns identifiable by their original meanings and labels when used. Equal labels in different layers do not establish one entity. Do not invent a new IFS part, merge motives with unavailable capacity, infer causation from co-occurrence, or turn distinct episodes into a sequence. An apparent conflict between a layer and the answers is not permission to silently invent a replacement account; the independent source review can return a consequential inherited defect to its layer.
 

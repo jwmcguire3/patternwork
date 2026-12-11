@@ -15,7 +15,11 @@ function assertOpenAiStrictSchema(value: unknown, path = "$", root = true): void
   if (schema.enum !== undefined || Object.hasOwn(schema, "const")) {
     assert.ok(["string", "number", "boolean"].includes(String(schema.type)), `${path} enum/const must declare its primitive type`);
     const values = Array.isArray(schema.enum) ? schema.enum : [schema.const];
-    for (const entry of values) assert.equal(typeof entry, schema.type, `${path} type must match its enum/const values`);
+    for (const entry of values) {
+      assert.equal(typeof entry, schema.type, `${path} type must match its enum/const values`);
+      if (typeof entry === "string") assert.doesNotMatch(entry, /["\r\n]/u,
+        "quoted or multiline literals must use a wire-compatible exact-membership pattern");
+    }
   }
   if (schema.type === "object") {
     assert.equal(schema.additionalProperties, false, `${path} must close additional properties`);
@@ -104,7 +108,9 @@ test("OpenAI strict projection declares types for primitive enum and const field
 test("all current PWRP 7.1 provider stage schemas project to OpenAI strict-compatible shapes", async () => {
   const source = await loadPwrp71SourcePackage();
   const packet: JsonObject = { observations: [{id:"obs-1"}], episodes: [{id:"occurrence-1"}], referent_scopes: [] };
-  const acceptedLayers = Object.fromEntries(["IFS", "PV", "ATT"].map(type => [type, {claims: [{id: "claim-1"}]}]));
+  const acceptedLayers = Object.fromEntries(["IFS", "PV", "ATT"].map(type => [type, {
+    claims: [{id: "claim-1"}], name_registry: [{name_id: "N01"}],
+  }]));
   const anchors = [{anchor_id:"paragraph-1",kind:"paragraph" as const,section_id:"section-1",text:"A response."}];
   for (const reportType of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as ReportType[]) {
     const stages = {
@@ -116,7 +122,70 @@ test("all current PWRP 7.1 provider stage schemas project to OpenAI strict-compa
       const wire = projectOpenRouterStrictSchemaObject(local as JsonObject);
       assertOpenAiStrictSchema(wire, `$.${reportType}.${stage}`);
       assert.ok(stage === "manuscript" || countEnumAndConstNodes(wire) > 0, "reference and judgment enums survive projection");
+      if (reportType === "SYNTHESIS" && stage === "annotation") {
+        const nameIds = (schema: JsonObject): JsonObject => {
+          const registry = (schema.properties as JsonObject).name_registry as JsonObject;
+          return ((registry.items as JsonObject).properties as JsonObject).name_id as JsonObject;
+        };
+        const localNames = nameIds(local as JsonObject), wireNames = nameIds(wire);
+        const ajv = new Ajv2020({ allErrors: true, strict: false });
+        const validateLocal = ajv.compile(localNames), validateWire = ajv.compile(wireNames);
+        for (const id of ["IFS", "PV", "ATT"].map(type => JSON.stringify([type, "N01"]))) {
+          assert.equal(validateLocal(id), true);
+          assert.equal(validateWire(id), true, "retain exact inherited identity " + id);
+        }
+        for (const id of [JSON.stringify(["IFS", "unknown"]), '["IFS","N01"]\n', '["IFS","N01"]\r\n',
+          '["IFS","N01"]\u2028', '[\\"IFS\\",\\"N01\\"]', '["IFS","N01"]suffix']) {
+          assert.equal(validateLocal(id), false);
+          assert.equal(validateWire(id), false, "reject unknown or altered inherited identity " + JSON.stringify(id));
+        }
+        assert.equal(validateWire("local-name"), true, "new unqualified descriptive labels remain possible");
+      }
     }
     assert.equal((stages.source_review.properties as JsonObject).reviewed_draft_sha256, undefined, "runtime review hashes are bound after authoring");
   }
+});
+
+test("quoted and multiline choices keep exact membership without changing local identifiers", () => {
+  const values = ['["IFS","N01"]', 'a.b["x"]\\tail', "line\nbreak", "carriage\rreturn", 'emoji🙂"part"'];
+  const local = { type: "string", enum: values, minLength: 1 } as JsonObject;
+  const before = structuredClone(local);
+  const wire = projectOpenRouterStrictSchemaObject(local);
+  assert.deepEqual(local, before);
+  assert.equal(wire.enum, undefined);
+  assert.equal(wire.type, "string");
+  assert.equal(wire.minLength, 1);
+  assert.doesNotMatch(wire.pattern as string, /["\r\n]/u);
+  const ajv = new Ajv2020({ strict: false });
+  const validateLocal = ajv.compile(local), validateWire = ajv.compile(wire);
+  for (const value of [...values, ...values.flatMap(value => [value + "\n", value + "\r", value + "\u2028",
+    value + "x", "x" + value]), 'aXb["x"]\\tail', '["IFS","N02"]', "", null, 4]) {
+    assert.equal(validateWire(value), validateLocal(value), JSON.stringify(value));
+  }
+  const constant = projectOpenRouterStrictSchemaObject({ const: 'a"b' });
+  assert.equal(constant.type, "string");
+  assert.equal(constant.const, undefined);
+  assert.equal(ajv.compile(constant)('a"b'), true);
+  assert.equal(ajv.compile(constant)('a"b\n'), false);
+});
+
+test("literal projection preserves intersecting constraints and safe enums", () => {
+  const ajv = new Ajv2020({ strict: false });
+  const fixtures: JsonObject[] = [
+    { type: "string", enum: ['keep"x', 'drop"x'], pattern: "^keep", minLength: 3 },
+    { type: "string", enum: ['keep"x', 'drop"x'], const: 'keep"x' },
+    { type: "string", enum: ['keep"x', 'drop"long'], anyOf: [{ type: "string", maxLength: 6 }] },
+  ];
+  for (const local of fixtures) {
+    const wire = projectOpenRouterStrictSchemaObject(local);
+    const validateLocal = ajv.compile(local), validateWire = ajv.compile(wire);
+    for (const value of ['keep"x', 'drop"x', 'drop"long', 'keep"x\n', "keep", ""]) {
+      assert.equal(validateWire(value), validateLocal(value), JSON.stringify(value));
+    }
+  }
+  assert.deepEqual(projectOpenRouterStrictSchemaObject({ type: "string", enum: ["yes", "no"] }),
+    { type: "string", enum: ["yes", "no"] });
+  assert.throws(() => projectOpenRouterStrictSchemaObject({
+    type: "string", enum: ['a"b'], pattern: "^other",
+  }), /no value satisfying/u, "an impossible intersection must not become a broader schema");
 });

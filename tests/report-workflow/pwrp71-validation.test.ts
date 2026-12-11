@@ -123,14 +123,34 @@ test("rejects source or snapshot drift before artifact creation", async () => {
   assert.equal(wrongReport.ok, false);
 });
 
-test("reader prose cannot expose an internal occurrence ID", async () => {
+test("private annotation may use occurrence IDs without changing the public report", async () => {
+  const source = await sourcePromise;
+  const currentPacket = packet();
+  const value = draft(source.policy.release, currentPacket);
+  const before = validatePwrp71ReportDraft({ value, reportType: "MAP", snapshotId: "snapshot-a", packet: currentPacket, source });
+  const claim = (value.claims as Record<string, unknown>[])[0];
+  claim.text = "The response in occ-1 was noticed.";
+  claim.rationale = "Direct observation in occ-1.";
+  (claim.scope as Record<string, unknown>).description = "Only occ-1.";
+  claim.remaining_uncertainty = ["No recurrence claim beyond occ-1."];
+  const after = validatePwrp71ReportDraft({ value, reportType: "MAP", snapshotId: "snapshot-a", packet: currentPacket, source });
+  assert.equal(before.ok, true);
+  assert.equal(after.ok, true, after.ok ? undefined : JSON.stringify(after.issues));
+  if (before.ok && after.ok) {
+    assert.equal(after.value.report_markdown, before.value.report_markdown);
+    assert.doesNotMatch(after.value.report_markdown, /occ-1/u);
+  }
+});
+
+test("published prose cannot expose an internal occurrence ID", async () => {
   const source = await sourcePromise;
   const currentPacket = packet();
   const leaking = draft(source.policy.release, currentPacket);
-  ((leaking.claims as Record<string, unknown>[])[0]!).text = "This response occurred in occ-1.";
+  leaking.manuscript = "# A reported moment\n\nThe response in occ-1 was noticed.\n";
   const result = validatePwrp71ReportDraft({ value: leaking, reportType: "MAP", snapshotId: "snapshot-a", packet: currentPacket, source });
   assert.equal(result.ok, false);
-  if (!result.ok) assert.ok(result.issues.some((entry) => entry.code === "reader_internal_occurrence_id"));
+  if (!result.ok) assert.ok(result.issues.some((entry) =>
+    entry.code === "reader_internal_occurrence_id" && entry.path === "$.report_markdown"));
 });
 
 test("repeated step names stay occurrence-scoped and temporal cycles are rejected", async () => {

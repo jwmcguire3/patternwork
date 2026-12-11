@@ -96,12 +96,12 @@ test("a long quote preserves its italic body style through automatic page breaks
 });
 
 test("a paragraph ending at PDFKit's fractional bottom cursor remains inside the checked content boundary",async()=>{
- const fragileParagraph=Array(481).fill("ordinary").join(" ");
+ const fragileParagraph=Array(505).fill("ordinary").join(" ");
  const rendered=await renderMarkdownPdf(fragileParagraph,"Fractional bottom cursor");
  const pages=inspectPdf(rendered.bytes);
  const body=pages.flat().filter(run=>run.text.includes("ordinary"));
  assert.ok(pages.length>=2,"fixture must continue across a real PDF page break");
- assert.equal(body.map(run=>run.text).join(" ").split(/\s+/u).filter(word=>word==="ordinary").length,481,"all paragraph words must remain in the PDF");
+ assert.equal(body.map(run=>run.text).join(" ").split(/\s+/u).filter(word=>word==="ordinary").length,505,"all paragraph words must remain in the PDF");
  assert.equal(pages.length,rendered.layout.pageCount);
  assert.ok(rendered.layout.minimumRemainingPoints>=0,"the tracked body cursor must stay within the configured boundary");
  for(const run of body){assert.equal(run.font,"Helvetica");assert.equal(run.size,10.5);assertColor(run.color,"263442");assert.ok(run.baselineFromTop>=58&&run.baselineFromTop<=738);}
@@ -166,13 +166,13 @@ test("a longer paragraph reserves only one line so it continues as two lines on 
 });
 
 test("a fixed multi-page paragraph never leaves a one-line final page",async()=>{
- const tokens=Array.from({length:841},(_,index)=>`tail${String(index).padStart(5,"0")}`);
+ const tokens=Array.from({length:861},(_,index)=>`tail${String(index).padStart(5,"0")}`);
  const rendered=await renderMarkdownPdf(tokens.join(" "),"Old multi-page widow scan");
  const pages=inspectPdf(rendered.bytes);
  const bodyPages=pages.map(page=>page.filter(run=>/tail\d{5}/u.test(run.text)));
  assert.equal(rendered.layout.pageCount,3);
  assert.equal(bodyPages.length,3);
- assert.deepEqual(bodyPages.map(page=>page.length),[40,43,2],"reserve a line on page two so the final page receives a second line");
+ assert.deepEqual(bodyPages.map(page=>page.length),[42,43,2],"reserve a line on page two so the final page receives a second line");
  assert.ok(bodyPages.every(page=>page.length>=2));
  assert.deepEqual(bodyPages.flatMap(page=>page.flatMap(run=>run.text.match(/tail\d{5}/gu)??[])),tokens);
  for(const page of bodyPages)for(const run of page){assert.equal(run.font,"Helvetica");assert.equal(run.size,10.5);assertColor(run.color,"263442");assert.equal(run.x,58);}
