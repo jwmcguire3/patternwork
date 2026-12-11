@@ -1,12 +1,12 @@
 {
   "report_release": "PWRP-7.1.0-candidate.1",
   "kind": "content_binding_not_approval",
-  "content_binding": "5c5ff0eb013d6b0ed57e192d0c5cfb1d51f44ffbfec5581a034af9c4b764bdd9",
+  "content_binding": "86bd9f6f2dd11a708a9b619d9c6f12d4a358e65cb0a453fb57718f73ca7c864b",
   "files": {
     "contracts/ADDED_CHANNELS.md": "181010878a5955f3912498054e3520a9c192ebc72014d0277c978851d2dbfbde",
     "contracts/CONSTRUCT_GUIDE.md": "9261618dbb8a1fa4390e198fd18965c98728cf8ac7fb56228b49adf601308632",
     "contracts/EVIDENCE_COVERAGE.md": "ebbc4b659e8dda005842ad248732f5aae3269d370739937e1e1c3d51e66c7947",
-    "contracts/EVIDENCE_PACKET_INTERFACE.md": "15a5c415d3e2f991dcf4ab5bb8d7ee4162b034aee898576c3459d1d184878c8f",
+    "contracts/EVIDENCE_PACKET_INTERFACE.md": "8c07c21a39c95594bc2a887d6aae4c0da0f0079e8125167c536d2625da7cee14",
     "contracts/report_policy.json": "81a2f6d8d2a77eb27bf7b65b0e1906b41effd6df65f7ee54e97acdcb57731dc5",
     "implementation/patternwork_reports/__init__.py": "2507d2d17c55c393c902d1ddc5a0a63adcc8162b7623a1fe5447b82f89e7ea8e",
     "implementation/patternwork_reports/pipeline.py": "7109a6c8a21c2695ad220787aed67c70e404d3ad2c5f063c63fbe6d1aaf1b3a0",

@@ -94,8 +94,10 @@ export function sourceGraphLensIssues(graph: JsonObject, reportType: ReportType,
     if (parent && ["name", "entity_kind", "role"].some(field => name[field] !== parent[field])) {
       issues.push(issue("layer_identity_conflict", `$.name_registry[${i}]`, "Preserve the inherited entity's exact qualified identity, label, kind and role."));
     }
-    if (!parent && (name.entity_kind === "ifs_part" || String(name.name_id).startsWith("["))) {
+    if (!parent && name.entity_kind === "ifs_part") {
       issues.push(issue("new_synthesis_part", `$.name_registry[${i}]`, "Use the exact inherited qualified identity; a new IFS part must be resolved in IFS first."));
+    } else if (!parent && String(name.name_id).startsWith("[")) {
+      issues.push(issue("layer_identity_conflict", `$.name_registry[${i}].name_id`, "A qualified ID must identify an exact inherited entity. Use an unqualified local ID for a new descriptive label."));
     }
     if (!parent && [...inherited.values()].some(entry => String(entry.name).toLocaleLowerCase("en-US") === String(name.name).toLocaleLowerCase("en-US"))) {
       issues.push(issue("layer_identity_conflict", `$.name_registry[${i}]`, "An inherited label cannot be assigned a fresh identity."));

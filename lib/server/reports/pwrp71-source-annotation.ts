@@ -8,7 +8,7 @@ import { FORMULATION_COMPILER, compileFormulation, formulationAuthoringSchema } 
 import { constrainPwrp71ReferenceSchema } from "./pwrp71-reference-schema.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import { sourceStagePrompt } from "./pwrp71-source-prompts.ts";
-import { acceptedLayerBindings, sourceGraphLensIssues, sourceLayerIssues, type AcceptedSourceLayers } from "./pwrp71-source-layers.ts";
+import { acceptedLayerBindings, qualifiedLayerEntity, sourceGraphLensIssues, sourceLayerIssues, type AcceptedSourceLayers } from "./pwrp71-source-layers.ts";
 import { validatePwrp71ReportDraft, type Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 
 const ANNOTATION_CONTRACT = "PWRP-SOURCE-ANNOTATION-2";
@@ -111,6 +111,16 @@ export function sourceAnnotationAuthoringSchema(formulationSchema: JsonObject, p
   const authoring = formulationAuthoringSchema(constrainPwrp71ReferenceSchema(formulationSchema, packet));
   const fields = Object.fromEntries(graphFields.map(field => [field, authoring.properties[field]]));
   if (reportType === "SYNTHESIS") {
+    // Expose the existing graph identity rule before annotation is authored.
+    // New descriptive labels use local IDs; qualified IDs belong to exact inherited entities.
+    const inheritedIds = Object.entries(acceptedLayers).flatMap(([layer, draft]) =>
+      rows(draft.name_registry).map(name => qualifiedLayerEntity(layer, name.name_id)));
+    const nameId = fields.name_registry.items.properties.name_id;
+    const localId = { ...nameId, pattern: "^[^\\[]" };
+    fields.name_registry.items.properties.name_id = {
+      ...(inheritedIds.length ? { anyOf: [{ ...nameId, enum: inheritedIds }, localId] } : localId),
+      description: "Reuse an exact inherited qualified ID, or use an unqualified local ID for a new descriptive label. Local IDs must not start with [.",
+    };
     const reference = structuredClone(authoring.properties.layer_references);
     reference.items = { anyOf: Object.entries(acceptedLayers).filter(([, draft]) => rows(draft.claims).length).map(([layer, draft]) => ({
       type: "object", additionalProperties: false,
