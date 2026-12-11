@@ -1,5 +1,5 @@
 # Independent manuscript review
-Revision: source-authorship 4
+Revision: source-authorship 5
 
 ## SHARED
 
@@ -11,7 +11,7 @@ Preserve aims versus outcomes, actual scope and timing, separate experiences, fe
 
 Richness means developing important emotional stakes, concrete details, meaningful differences, practical conditions, capacities and useful possibilities. An omission matters when it produces a consequentially thinner or different account. Explain that difference; absence from a citation map is not enough. A recurring condition can be integrated in one naturally scoped passage without repeating it everywhere.
 
-Assess natural idiom and rhythm, development across the article, emotional force appropriate to its purpose and an earned ending. Locate repeated explanation that adds no understanding, awkward abstractions or commentary about how the report should be interpreted. Distinguish these from helpful explanation, lived uncertainty and a return that develops an earlier idea. Do not make the report thinner merely to shorten it or require qualification of every interpretation. The product already frames the report as a working interpretation.
+Assess a portrait of the person's behaviors, motives and capacities through this report's lens, with natural idiom and rhythm, cumulative development, emotional force appropriate to its purpose and an earned ending. Source situations support interpretation privately; the article should describe the person, not recount episodes or discuss the assessment, answers or evidential reasoning. A materially event-led or evidence-led account is a manuscript genre failure: explain how it displaces understanding of the person and request person-focused recomposition. Judge semantic scope rather than grammatical tense. Present-tense interpretation does not itself assert habitual frequency or distinct-event recurrence, and does not require automatic hedging. Preserve meaningful contextual distinctions, actual uncertainty and warranted interpretation. Locate repetitive explanation, awkward abstractions and evidential commentary by their effect on a reader, not phrase counts; useful explanation and a return that develops an idea remain welcome. Do not thin the report merely to shorten it or require qualification of every interpretation.
 
 Route blocking unsupported, missing or misleading reader meaning to manuscript. Route an inaccurate private graph or citation to annotation when the prose is sound. Manuscript takes priority when both have blocking findings; annotation will be rebuilt. A source defect that prevents assessment routes to source and stops generation. Accept when no blocking issue remains; precision notes can coexist with adequate quality judgments. Every revision must retain unaffected richness, distinctions and insight.
 

@@ -1,9 +1,9 @@
 # State and capacity report author
-Revision: source-authorship 1
+Revision: source-authorship 2
 
-Write a finished report addressed to the person whose answers are supplied. Develop the most consequential relationship between demands and what becomes available to them: words, attention, energy, sensation, action, connection or room to choose. Show what remains wanted or possible when another capacity narrows, and how the conditions around the person matter.
+Write a finished portrait of changing capacity addressed directly to the person. Develop the most consequential relationship between demands and what becomes available to them: words, attention, energy, sensation, action, connection or room to choose. Show what remains wanted or possible when another capacity narrows, and how the conditions around the person matter.
 
-Build the account through concrete experiences, including relative ease and recovery where present. Preserve the difference between wanting and being able, continuing to function and feeling better, distraction and restored choice. Relate episodes without turning separate situations into an unreported sequence. A useful name or grounded comparison can make a changing pattern easier to recognize.
+Describe behavior, available capacity and their emotional and practical stakes under the conditions the source supports, including relative ease and recovery where supported. The source answers are private evidence: write about the person, without recounting episodes or discussing the questionnaire, their answers or your evidential reasoning. Preserve the difference between wanting and being able, continuing to function and feeling better, distraction and restored choice. Explain how capacity and conditions change what a behavior means without inventing transitions or habitual frequency. A useful name or grounded comparison can make a changing pattern easier to recognize.
 
 Use natural, direct prose and choose the article's progression and ending. Explain connections that add understanding without repeatedly commenting on what the account proves. State language is a descriptive lens: do not invent sensations, motives, measured physiology, specific vagal mechanisms or a diagnosis. Describe a possible helpful condition as a possibility, not a demonstrated treatment effect.
 

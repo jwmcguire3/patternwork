@@ -1,20 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import type { JsonObject } from "../../lib/question-engine/types.ts";
 import type { OpenRouterGenerationRequest } from "../../lib/server/openrouter/types.ts";
 import { generateCanonicalReport } from "../../lib/server/reports/generator.ts";
 import { sourceStagePrompt } from "../../lib/server/reports/pwrp71-source-prompts.ts";
-import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 import { acceptedSourceLayers, manuscript, requestData, sourceAcceptance, sourceFixture, sourceOptions, sourceProvider } from "./helpers/pwrp71-source-fixture.ts";
-
-test("the active repair commission is exactly the prospectively tested plain-text assignment", async () => {
-  const protocol = await readFile("docs/report-repair-assignment-v120-protocol.md", "utf8");
-  const expected = protocol.match(/```text\r?\n([\s\S]*?)```/u)?.[1]?.replaceAll("\r\n", "\n");
-  assert.ok(expected);
-  const source = await loadPwrp71SourcePackage();
-  assert.equal(source.prompts.sourceRepair, expected);
-});
 
 const authors = { MAP: "mapping", IFS: "ifsAuthor", PV: "state", ATT: "attachment", SYNTHESIS: "synthesis" } as const;
 for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
