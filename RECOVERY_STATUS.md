@@ -16,6 +16,14 @@
 
 ### Resume event log — detailed historical steps, superseded by the checkpoint above
 
+- V135 runner interface received and APPLIED for integration (not accepted/native-admitted): six-pin root envelope for code/context/runtime/history/native-envelope/protocol; actual first callback capture MAP/IFS/PV/ATT; Synthesis deterministically derives from exact newly accepted suite layers and binds its actual boundary only then. Ordinary accepted precision notes remain PASS. One sequential suite stops on actual report non-PASS or delivery/provider/runtime failure. Current runtime reuse check caecb7/e33da61c verifies exact binaries/policy/7Windows qualification bindings and restored empty context; no census/native/context action. Expected18calls/report,90ceiling only for existing application corrections, target15; no retry or replacement. Worker continues isolated offline implementation.
+
+
+
+- V135 bounded harness work dispatched to resumed implementation owner /root/v131_pv_correction_runner. Scope: new V135 runner/tests/typecheck/helper sources only; no product/old evidence/control receipt/native/context/ledger writes. Root owns protocol, staging/admission/run joins and future fresh independent acceptance. Initial ceiling2(root+worker); no competing writes. Existing strategy branch reused after V134 completion, new source-native scope not yet accepted. Native setup unchanged and idle; no attempt/admission yet.
+
+
+
 - V134 completed: source return e98f7d consumed, exact source/articles/reader results verified and disposition published. Independent craft+source findings APPLIED to no-new-author-change decision; root preview exposure retained. Next fixed V135 protocol adopts single fresh all-five demonstration, complete first/final assessments and current owned runtime. New archived nonblocking notes retained without another automatic historical-repair iteration. No native authority yet. V133 checks/source remain unchanged.
 
 
