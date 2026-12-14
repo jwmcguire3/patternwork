@@ -267,6 +267,34 @@ test("leading, repeated and trailing blank lines never create empty report pages
  assert.deepEqual(inspectPdf(padded.bytes),inspectPdf(compact.bytes),"blank padding must not change visible text or geometry");
 });
 
+test("a short closing section moves together when that leaves two balanced pages",async()=>{
+ const ending=["## A clear ending", ...Array.from({length:6},(_,i)=>`Conclusion paragraph ${i+1}.`),"---","*Working interpretation for self-reflection.*"];
+ const body=(length:number)=>Array.from({length},(_,i)=>`Lead sentence ${i+1}.`).join("\n");
+ for(const [count,expected] of [[8,1],[34,2],[36,2],[38,2],[40,2]]){
+  const rendered=await renderMarkdownPdf([body(count),...ending].join("\n\n"),"Closing section");
+  const pages=inspectPdf(rendered.bytes);
+  assert.equal(pages.length,expected);
+  const last=pages.at(-1)!;
+  assert.equal(last.filter(run=>run.text==="A clear ending").length,1);
+  assert.equal(last.filter(run=>run.text.startsWith("Conclusion paragraph ")).length,6);
+  assert.equal(last.filter(run=>run.text==="Working interpretation for self-reflection.").length,1);
+  assert.deepEqual(rulePageIndexes(rendered.bytes),[expected-1]);
+  assert.equal(pages.flat().filter(run=>run.text.startsWith("Lead sentence ")).length,count);
+ }
+});
+
+test("a long closing section can start beside preceding text without an early page break",async()=>{
+ const lead=Array.from({length:12},(_,i)=>`Lead ${i+1}.`).join("\n");
+ const ending=Array.from({length:32},(_,i)=>`End paragraph ${i+1}.`).join("\n\n");
+ const pdf=await renderMarkdownPdf(`${lead}\n\n## Closing heading\n\n${ending}\n\n---\n\n*Working interpretation for self-reflection.*`,"Long closing section");
+ const pages=inspectPdf(pdf.bytes);
+ assert.equal(pages.length,2);
+ assert.ok(pages[0].some(run=>run.text==="Closing heading"));
+ assert.ok(pages[0].some(run=>run.text==="End paragraph 1."));
+ assert.equal(pages.flat().filter(run=>run.text.startsWith("End paragraph ")).length,32);
+ assert.deepEqual(rulePageIndexes(pdf.bytes),[1]);
+});
+
 test("a terminal notice shares a page with the complete closing paragraph",async()=>{
  const closing="The useful distinction is between creating a buffer and getting usable room back. You know something of both: space you can enjoy, pauses that leave matters unresolved, and support you can appreciate without yet feeling comfortable. Keeping those differences visible gives a more accurate picture than treating every pause as avoidance—or every break as recovery.";
  const notice="A working interpretation for self-reflection, not a diagnosis or a physiological measurement.";

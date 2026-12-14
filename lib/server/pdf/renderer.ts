@@ -228,6 +228,28 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
       // Include the following thematic-break branch's clearance, not just glyphs.
       return paragraphHeight + beforeRuleGap + 12 + gap + Math.max(24, noticeHeight);
     };
+    // A short final section can otherwise leave only a few lines above the notice.
+    // Keep its heading and plain paragraphs together when the section needs
+    // at most two thirds of a page. That bounds the space left on the prior page.
+    const lastHeadingPosition = hasTerminalNotice
+      ? contentIndexes.findLastIndex((index) => /^\s{0,3}#{1,6}\s+/u.test(markdownLines[index])) : -1;
+    const ending = lastHeadingPosition < 0 ? [] : contentIndexes.slice(lastHeadingPosition + 1, -2);
+    const shortEndingHeight = (headingGap: number, headingHeight: number, blankLineHeight: number) => {
+      if (ending.length < 2 || !ending.every((index) => isPlainParagraph(markdownLines[index]))) return 0;
+      const width = PAGE_WIDTH - MARGIN * 2;
+      const gap = doc.currentLineHeight(true) * 0.35;
+      const limit = (doc.page.maxY() - doc.page.margins.top) * 2 / 3 - headingGap - headingHeight;
+      let height = 0;
+      let previous = contentIndexes[lastHeadingPosition];
+      for (const index of ending) {
+        if (index > previous + 1) height += previous === contentIndexes[lastHeadingPosition] ? blankLineHeight : gap;
+        const textHeight = doc.heightOfString(stripInlineMarkdown(markdownLines[index].trimEnd()), { width, lineGap: 3 });
+        height += index === closingIndex ? closingGroupHeight(textHeight, width) : textHeight;
+        if (height > limit) return 0;
+        previous = index;
+      }
+      return height;
+    };
     for (const [lineIndex, rawLine] of markdownLines.entries()) {
       const line = rawLine.trimEnd();
       if (!line.trim()) {
@@ -300,6 +322,9 @@ export function renderMarkdownPdf(markdown: string, title: string): Promise<Rend
           const widowAllowance = followingPlan.reservePageOffsets.has(0) ? followingPlan.lineStep : 0;
           const keptBodyHeight = followingPlan.moveStart ? bodyHeight + markerOffset : openingHeight + markerOffset;
           followingHeight = precedingBlankHeight + Math.max(nextList ? 30 : 24, keptBodyHeight + widowAllowance);
+          if (lineIndex === contentIndexes[lastHeadingPosition]) {
+            followingHeight = Math.max(followingHeight, shortEndingHeight(headingGap, headingHeight, blankLineHeight));
+          }
           if (lineIndex === terminalHeadingIndex) {
             const closingHeight = closingGroupHeight(bodyHeight, followingWidth);
             if (headingGap + headingHeight + precedingBlankHeight + closingHeight <= doc.page.maxY() - doc.page.margins.top) {
