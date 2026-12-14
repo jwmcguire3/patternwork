@@ -90,6 +90,56 @@ test("Synthesis rejects renamed, reclassified, fresh and unresolved inherited en
   assert.equal(compile(wrongClaim).ok, false);
 });
 
+test("identical name records reach review once and remain intact in the authored annotation", async () => {
+  const layers = await acceptedSourceLayers();
+  const value = await sourceFixture("SYNTHESIS", layers);
+  const authored = sourceAnnotation(value, qualifiedLayerEntity("IFS","N1"));
+  const name = (authored.name_registry as JsonObject[])[0];
+  const reordered = Object.fromEntries(Object.entries(name).reverse());
+  authored.name_registry = Array.from({length:22}, (_, i) => structuredClone(i % 2 ? reordered : name));
+  const original = structuredClone(authored);
+  const requests: OpenRouterGenerationRequest[] = [];
+  const result = await generateCanonicalReport(sourceOptions(value, sourceProvider(value, request =>
+    request.schemaName.includes("_annotation_") ? authored : undefined, request => requests.push(request))));
+  assert.equal(result.ok, true, result.ok ? undefined : JSON.stringify(result.failure));
+  if (!result.ok) return;
+  assert.equal(requests.length, 3, "no extra annotation or rewrite");
+  const reviewed = requestData(requests[2]);
+  assert.equal(reviewed.annotation.label_registry.length, 1);
+  assert.equal(reviewed.annotation.label_registry[0].name_id, name.name_id);
+  assert.equal(reviewed.manuscript, manuscript);
+  assert.deepEqual(authored, original);
+  const artifact = result.value.artifact as Pwrp71ReportArtifact;
+  const annotation = artifact.source_annotation as Row;
+  assert.deepEqual(annotation.authored.name_registry, original.name_registry);
+  assert.deepEqual(annotation.graph.name_registry, [name]);
+  assert.deepEqual(artifact.draft.name_registry, [name]);
+  const validate = (input: Pwrp71ReportArtifact) => validateCurrentPwrp71Artifact({
+    value:input, reportType:"SYNTHESIS", packet:value.packet, source:value.reportSource,
+    snapshotId:String(value.packet.snapshot_id), acceptedLayers:layers,
+  });
+  const replay = validate(artifact);
+  assert.equal(replay.ok, true, JSON.stringify(replay.issues));
+  if (replay.ok) assert.deepEqual(replay.value, artifact);
+  const tampered = structuredClone(artifact);
+  (tampered.source_annotation as Row).authored.name_registry.pop();
+  assert.equal(validate(tampered).ok, false, "every authored occurrence is still bound");
+});
+
+test("a repeated name ID with different supporting claims is still a conflict", async () => {
+  const value = await sourceFixture("IFS");
+  const authored = sourceAnnotation(value);
+  const claims = authored.claims as JsonObject[];
+  claims.push({...structuredClone(claims[0]), id:"C2"});
+  const names = authored.name_registry as JsonObject[];
+  names.push(structuredClone(names[0]), {...structuredClone(names[0]), supporting_claim_ids:["C2"]});
+  const checked = compileSourceAnnotation({reportType:"IFS", manuscript, authored,
+    attemptId:"annotate", authorAttemptId:"write", packet:value.packet, source:value.reportSource,
+    annotationRulesSha256:annotationRulesDigest(value.reportSource,"IFS")});
+  assert.equal(checked.ok, false);
+  assert.ok(checked.issues.some(issue => issue.code === "duplicate_identity"));
+});
+
 test("exact inherited cross-layer label collisions reach review and reproduce the current artifact", async () => {
   const layers = await acceptedSourceLayers(); const saved = structuredClone(layers);
   const value = await sourceFixture("SYNTHESIS",layers);

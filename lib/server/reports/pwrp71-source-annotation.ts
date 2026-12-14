@@ -198,7 +198,7 @@ export function annotationRulesDigest(source: Pwrp71SourcePackage, reportType: R
     contract: ANNOTATION_CONTRACT,
     compiler: FORMULATION_COMPILER,
     claim_graph: CLAIM_GRAPH_VERSION,
-    projection: "relationship-premise-closure-1",
+    projection: "relationship-premise-closure-and-distinct-name-records-2",
     report_type: reportType,
     prompt: sourceStagePrompt(source, reportType, "annotation"),
     schema: source.schemas.reportFormulation,
@@ -210,6 +210,15 @@ export function annotationRulesDigest(source: Pwrp71SourcePackage, reportType: R
 function projectAnnotationGraph(compiled: Row): Row {
   const graph = Object.fromEntries([...graphFields, "passage_links"].map(field => [field, compiled[field]]));
   if (Object.hasOwn(compiled, "layer_references")) graph.layer_references = compiled.layer_references;
+  // Keep the complete authored receipt. Only identical rows are redundant in
+  // the graph. Two definitions of one ID must still reach identity validation.
+  const seenNames = new Set<string>();
+  graph.name_registry = rows(graph.name_registry).filter(name => {
+    const key = canonical(name);
+    if (seenNames.has(key)) return false;
+    seenNames.add(key);
+    return true;
+  });
   const claimKinds = new Map(rows(graph.claims).map(claim => [claim.id, claim.kind]));
   const relationships = rows(graph.relationships).map(relationship => {
     const claimIds: string[] = relationship.claim_ids;
@@ -354,7 +363,7 @@ export function compileSourceAnnotation(input: {
     authored: compiled.authored,
     graph,
     // The receipt addresses the compiler's bound value before projection.
-    // The graph omits legacy runtime fields and redundant relationship premises.
+    // The graph omits legacy fields, redundant premises and exact name copies.
     compilation: compiled.derivation,
     anchors,
   };

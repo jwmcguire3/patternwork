@@ -23,7 +23,7 @@ const claimBranches = (schema: Row) => schema.properties.claims.items.anyOf as R
 // This is the shared rules payload without the separately versioned label recipe.
 function sharedRules(source: Pwrp71SourcePackage, reportType: ReportType): JsonObject {
   return {contract:"PWRP-SOURCE-ANNOTATION-2",compiler:FORMULATION_COMPILER,claim_graph:CLAIM_GRAPH_VERSION,
-    projection:"relationship-premise-closure-1",report_type:reportType,
+    projection:"relationship-premise-closure-and-distinct-name-records-2",report_type:reportType,
     prompt:sourceStagePrompt(source,reportType,"annotation"),schema:source.schemas.reportFormulation as JsonObject};
 }
 
