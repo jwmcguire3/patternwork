@@ -4,7 +4,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import type { JsonObject, ReportType } from "../../lib/question-engine/types.ts";
 import type { Pwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.ts";
 import { projectOpenRouterStrictSchemaObject } from "../../lib/server/openrouter/schema-projection.ts";
-import { CLAIM_GRAPH_VERSION } from "../../lib/server/reports/pwrp71-claim-graph.ts";
+import { CLAIM_GRAPH_VERSION, REPORTED_RESTRICTED_CONSTRUCTS } from "../../lib/server/reports/pwrp71-claim-graph.ts";
 import { FORMULATION_COMPILER } from "../../lib/server/reports/pwrp71-formulation-compiler.ts";
 import { digest } from "../../lib/server/reports/pwrp71-formulation-core.ts";
 import { annotationRulesDigest, compileSourceAnnotation, sourceAnnotationAuthoringSchema } from "../../lib/server/reports/pwrp71-source-annotation.ts";
@@ -18,6 +18,7 @@ const kinds = ["state_pattern", "relational_pattern", "descriptive_pattern"];
 const ifsRoles = ["manager", "firefighter", "exile", "protective_part", "context_dependent", "vulnerable_part"];
 const definition = "distinct_event_recurrence asserts a pattern across explicitly distinct actual recalled events; thematic similarity across sampled contexts does not itself assert such recurrence. Different context labels, repeated questions and reported typicality do not establish additional independent events.";
 const anchors = [{anchor_id:"paragraph-1",kind:"paragraph" as const,section_id:"section-1",text:"A reported response."}];
+const claimBranches = (schema: Row) => schema.properties.claims.items.anyOf as Row[];
 
 // This is the shared rules payload without the separately versioned label recipe.
 function sharedRules(source: Pwrp71SourcePackage, reportType: ReportType): JsonObject {
@@ -83,6 +84,48 @@ test("only MAP/PV/ATT add the label recipe; shared enum changes still bind every
     const previousEnumSource = {...source,schemas:{...source.schemas,reportFormulation:JSON.parse(JSON.stringify(source.schemas.reportFormulation).replaceAll("distinct_event_recurrence","recurrence"))}};
     assert.notEqual(annotationRulesDigest(previousEnumSource,reportType),annotationRulesDigest(source,reportType),"shared enum binding changes are separate from the scoped label recipe");
   }
+});
+
+test("reported construct grammar matches the validator for all 128 kind/construct pairs in local and projected schemas", async () => {
+  const value = await sourceFixture("IFS");
+  const schema = sourceAnnotationAuthoringSchema(value.reportSource.schemas.reportFormulation as JsonObject,value.packet,"IFS",anchors) as Row;
+  const projected = projectOpenRouterStrictSchemaObject(schema) as Row;
+  const checkers = [schema,projected].map(shape => new Ajv2020({strict:false,allErrors:true}).compile(shape));
+  const sourceSchema = value.reportSource.schemas.reportFormulation as Row;
+  const constructs = sourceSchema.properties.claims.items.properties.constructs.items.enum as string[];
+  const kinds = ["reported","supported_interpretation","open_question","not_assessed"];
+  assert.equal(constructs.length,32); assert.equal(kinds.length*constructs.length,128);
+  for (const shape of [schema,projected]) {
+    const branches = claimBranches(shape);
+    assert.equal(branches.length,2);
+    assert.deepEqual(Object.keys(branches[0].properties)[0],"kind");
+    assert.deepEqual(Object.keys(branches[1].properties)[0],"kind");
+    assert.equal(branches.every(branch => branch.additionalProperties === false),true);
+    assert.equal(branches[0].properties.kind.const,"reported");
+    assert.deepEqual(branches[1].properties.kind.enum,["supported_interpretation","open_question","not_assessed"]);
+    const reportedConstructs = branches[0].properties.constructs.items.enum as string[];
+    assert.deepEqual(constructs.filter(tag => !REPORTED_RESTRICTED_CONSTRUCTS.includes(tag)),reportedConstructs);
+    assert.deepEqual(REPORTED_RESTRICTED_CONSTRUCTS,["manager","firefighter","exile","vulnerable_part","self_led_capacity","unblending","burden"]);
+  }
+  const baseline = sourceAnnotation(value);
+  for (const kind of kinds) for (const construct of constructs) {
+    const candidate = structuredClone(baseline); const claim = (candidate.claims as Row[])[0];
+    claim.kind=kind; claim.constructs=[construct];
+    const allowed = kind !== "reported" || !REPORTED_RESTRICTED_CONSTRUCTS.includes(construct);
+    for (const check of checkers) assert.equal(check(candidate),allowed,`${kind}/${construct}: ${JSON.stringify(check.errors)}`);
+  }
+});
+
+test("a reported modeled-role construct is rejected without relabeling or stripping", async () => {
+  const value = await sourceFixture("IFS"); const authored = sourceAnnotation(value);
+  const claim = (authored.claims as Row[])[0]; claim.constructs = ["description","manager"];
+  const before = structuredClone(authored);
+  const schema = sourceAnnotationAuthoringSchema(value.reportSource.schemas.reportFormulation as JsonObject,value.packet,"IFS",anchors);
+  const validate = new Ajv2020({strict:false}).compile(schema);
+  assert.equal(validate(authored),false);
+  const rejected = compile(value,authored);
+  assert.equal(rejected.ok,false); assert.ok(rejected.issues.some(issue => issue.code === "annotation_schema"));
+  assert.deepEqual(authored,before,"the invalid construct and reported kind remain visible to the caller");
 });
 
 test("current artifact and review validation reject stale label rules even after all outer identities are rehashed", async () => {
@@ -200,9 +243,11 @@ test("the definition reaches only annotation systems while shared provider proje
     assert.equal(sourceStagePrompt(source,reportType,"source_review").includes("distinct_event_recurrence"),false);
   }
   const schema = sourceAnnotationAuthoringSchema(source.schemas.reportFormulation as JsonObject,value.packet,"MAP",anchors) as Row;
-  schema.properties.claims.items.properties.constructs.description = "A local documentation probe.";
+  for(const branch of claimBranches(schema)) branch.properties.constructs.description = "A local documentation probe.";
   const projected = projectOpenRouterStrictSchemaObject(schema) as Row;
-  assert.equal(projected.properties.claims.items.properties.constructs.description,undefined,"description stripping was not relaxed");
-  assert.ok(projected.properties.claims.items.properties.constructs.items.enum.includes("distinct_event_recurrence"));
-  assert.equal(projected.properties.claims.items.properties.constructs.items.enum.includes("recurrence"),false);
+  assert.equal(claimBranches(projected).every(branch => branch.properties.constructs.description===undefined),true,"description stripping was not relaxed");
+  const branches = claimBranches(projected);
+  assert.ok(branches[0].properties.constructs.items.enum.includes("distinct_event_recurrence"));
+  assert.equal(branches[0].properties.constructs.items.enum.includes("recurrence"),false);
+  assert.ok(branches[1].properties.constructs.items.enum.includes("distinct_event_recurrence"));
 });

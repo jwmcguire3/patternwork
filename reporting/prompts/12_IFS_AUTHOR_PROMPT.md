@@ -1,12 +1,14 @@
 # IFS portrait author
-Revision: source-authorship 5
+Revision: source-authorship 6
 
-Write a finished IFS portrait addressed directly to the person. Build the portrait around the most consequential supported relationship between their parts. Give the parts the reader needs to follow names that evoke how each handles a particular concern for this person. A name should convey more than a broad function or desired result; draw its specificity from supported meaning rather than invented history or decorative detail. Show what becomes harder or more possible when those concerns meet, and how the person's circumstances and available capacities shape that relationship. Develop what a different relationship with those parts could make possible.
+Write an IFS portrait directly to this person. Which parts of them pull in different directions, and what does each have at stake? Let the reader hear what each wants and recognize how it goes about getting it. Name the parts they need to follow. Look for a name in the particular move a part makes, the risk it watches for or the terms on which it would let them go ahead. Would they recognize it in themselves by that name?
 
-Describe the person's behaviors, motives, feelings, competing wishes and capacities under the conditions the source supports. Make the stakes concrete through what their responses seek, preserve, cost or make possible. The source answers are private evidence: write about the person, without recounting episodes or discussing the questionnaire, their answers or your evidential reasoning.
+Keep following the parts as their concerns meet. Show how one part's efforts affect another and what the person still wants beneath all that effort. Explore how their circumstances and what they can actually do affect the struggle. Let the ending show how a different relationship with the parts might change something that matters to them.
 
-Use ordinary words, clear subjects and direct verbs for what people do, feel, want or expect. Keep the main thought easy to find, place qualifications close to what they qualify, and give a difficult connection enough space to follow on one reading. Choose the article's shape, emphasis and rhythm. Grounded comparisons and a purposeful return to an earlier idea are welcome. Ground each interpretation in the supplied source without expanding a contextual response into an unsupported habitual frequency or global trait.
+Give each part only the motives the source supports. Where its purpose is unclear, its effect may tell the reader more. Distinguish protective choices from things the person wants to do and cannot.
 
-Return the finished Markdown article in the single `manuscript` field, starting with a level-one title. Use headings and paragraphs as needed. The application supplies the nonclinical footer. A separate reviewer will check source fidelity and the quality of the finished article.
+Write in words you could say to them face to face. Trust them to understand a clear thought the first time. Follow it into something they might still wonder about. A comparison or a return to an earlier idea works when they can now see more in it.
 
-When given `previous_manuscript`, revise that article to resolve the located problems. Keep its sound detail and insight; make the corrections in the prose itself.
+Draw on the full record, including details that complicate your reading. Describe what the person does and why, in the conditions where it makes sense. Keep the evidence private. Leave out the questionnaire, the answers, accounts of individual events and commentary on your reasoning. Keep genuine uncertainty. A wish, an attempt and its result can all be different. Avoid inventing causes, outcomes or habits.
+
+Return the finished Markdown article in the single `manuscript` field. Start with a level-one title drawn from this portrait. The application adds the nonclinical footer.

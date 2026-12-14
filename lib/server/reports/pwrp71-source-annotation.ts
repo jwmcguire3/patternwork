@@ -2,7 +2,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { createHash } from "node:crypto";
 import type { JsonObject, ReportType, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
 import { assertNoRespondentClassification, assertNoRespondentFullNameInGeneratedDraft, assertNoRespondentIdentityFields } from "./content-boundary.ts";
-import { CLAIM_GRAPH_VERSION } from "./pwrp71-claim-graph.ts";
+import { CLAIM_GRAPH_VERSION, REPORTED_RESTRICTED_CONSTRUCTS } from "./pwrp71-claim-graph.ts";
 import { canonical, claimClosure, digest, narrativeLeakage, plain, rows, type Row } from "./pwrp71-formulation-core.ts";
 import { FORMULATION_COMPILER, compileFormulation, formulationAuthoringSchema } from "./pwrp71-formulation-compiler.ts";
 import { constrainPwrp71ReferenceSchema } from "./pwrp71-reference-schema.ts";
@@ -144,6 +144,31 @@ export function sourceAnnotationAuthoringSchema(formulationSchema: JsonObject, p
   const edgeIds = rows(packet.sequence_edges).map(edge => edge.id);
   if (edgeIds.length) sequenceReferences.items.enum = edgeIds;
   else sequenceReferences.maxItems = 0;
+  // Keep the generation grammar aligned with modeled_role_as_report validation.
+  // Full object branches retain every authored constraint and are disjoint on kind.
+  const claim = fields.claims.items as Record<string, any>;
+  const claimProperties = claim.properties as Record<string, any>;
+  const kindValues = claimProperties.kind?.enum;
+  const constructValues = claimProperties.constructs?.items?.enum;
+  if (!Array.isArray(kindValues) || !kindValues.includes("reported")
+    || !kindValues.includes("supported_interpretation") || !kindValues.includes("open_question")
+    || !kindValues.includes("not_assessed") || !Array.isArray(constructValues)) {
+    throw new Error("Unsupported claim schema for reported construct restrictions.");
+  }
+  const variant = (reported: boolean) => {
+    const output = structuredClone(claim);
+    const { kind, ...otherFields } = output.properties;
+    if (reported) {
+      delete kind.enum;
+      kind.const = "reported";
+      otherFields.constructs.items.enum = constructValues.filter(value => !REPORTED_RESTRICTED_CONSTRUCTS.includes(value));
+    } else {
+      kind.enum = kindValues.filter(value => value !== "reported");
+    }
+    output.properties = { kind, ...otherFields };
+    return output;
+  };
+  fields.claims.items = { anyOf: [variant(true), variant(false)] };
   return {
     type: "object",
     additionalProperties: false,

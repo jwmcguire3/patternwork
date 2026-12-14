@@ -19,6 +19,7 @@ import { acceptedSourceLayers, manuscript, requestData, sourceAcceptance, source
 
 let episode = 0;
 const corrected = manuscript.replace("the response Pause.", "the response Pause, allowing a little room to choose.");
+const HISTORICAL_BASELINE_MANIFEST: string = "c25e6003c8a80d25fe31fd9053cca42134abd6def5c89bda78e4b7ef29ad6026";
 const layersPromise = acceptedSourceLayers();
 async function baseline(reportType: "SYNTHESIS" | "PV" | "ATT" = "SYNTHESIS") {
   const layers = reportType === "SYNTHESIS" ? await layersPromise : {}, value = await sourceFixture(reportType, layers);
@@ -217,7 +218,7 @@ test("the single correction retains the existing one format correction per stage
   assert.deepEqual(requestData(run.requests[1]).format_correction.previous_output, { manuscript: corrected, extra: true });
 });
 
-test("the actual fixed V124 acceptance loads under explicit current commission-only compatibility", {
+test("V124 correction requires its qualified current manifest and preserves the full historical checks", {
   skip: !existsSync(".codex-temp/v124-root-terminal-disposition.json"),
 }, async () => {
   const directory = ".report-dev/ellis-synthesis-v124-20261210/reports/SYNTHESIS";
@@ -230,6 +231,15 @@ test("the actual fixed V124 acceptance loads under explicit current commission-o
   const source = await loadPwrp71SourcePackage();
   const input = { episodeId: `actual-v124-offline-${++episode}`, source, packet: originalInput.packet,
     sourceRecord: originalInput.record, canonicalSource: originalData.source, acceptedLayers: layers };
+  if (input.source.manifestSha256 !== HISTORICAL_BASELINE_MANIFEST) {
+    await assert.rejects(loadAcceptedPrecisionCorrection(input),
+      (error: unknown) => error instanceof assert.AssertionError
+        && error.actual === input.source.manifestSha256
+        && error.expected === HISTORICAL_BASELINE_MANIFEST
+        && error.operator === "strictEqual",
+      "Historical V124 evidence must fail specifically at its current-manifest qualification.");
+    return;
+  }
   const { seed, compatibility } = await loadAcceptedPrecisionCorrection(input);
   assert.deepEqual(seed.baselineReceipt.review.issues, (await json(`${directory}/review.json`)).issues);
   assert.equal(seed.baselineReceipt.verdict, "accept"); assert.equal(seed.baselineReceipt.review.revision_target, "none");

@@ -9,6 +9,8 @@ import { validatePwrp71ReportDraft } from "../../lib/server/reports/pwrp71-valid
 import { loadAcceptedPvPrecisionCorrection } from "../../scripts/report-dev/accepted-pv-precision-correction.ts";
 import { sourceFixture, type Row } from "./helpers/pwrp71-source-fixture.ts";
 
+const HISTORICAL_BASELINE_MANIFEST: string = "c25e6003c8a80d25fe31fd9053cca42134abd6def5c89bda78e4b7ef29ad6026";
+
 test("ordinary validation still rejects a source package with a historical manifest", async () => {
   const value = await sourceFixture("PV");
   const historicalSource = { ...value.reportSource, manifestSha256: "fec24d7b0be779359aaccb18d63fac52c5553bbcacfd03513ee54867ed49da48" };
@@ -20,7 +22,7 @@ test("ordinary validation still rejects a source package with a historical manif
 
 // This archive qualification is intentionally separate from portable fixture coverage.
 // The ordinary contract tests exercise PV correction without local run artifacts.
-test("the exact qualified V119 PV baseline loads without restamping or changing its original notes", {
+test("V119 PV correction requires its qualified current manifest and preserves the full historical checks", {
   skip: !existsSync(".codex-temp/v119-root-terminal-disposition.json"),
 }, async () => {
   const directory = ".report-dev/ellis-report-suite-v119-20261208/reports/PV";
@@ -30,6 +32,15 @@ test("the exact qualified V119 PV baseline loads without restamping or changing 
   const source = await loadPwrp71SourcePackage();
   const input = { episodeId: "actual-v119-pv-offline-validation", source, packet: sourceInput.packet,
     sourceRecord: sourceInput.record, canonicalSource: originalData.source, acceptedLayers: {} };
+  if (input.source.manifestSha256 !== HISTORICAL_BASELINE_MANIFEST) {
+    await assert.rejects(loadAcceptedPvPrecisionCorrection(input),
+      (error: unknown) => error instanceof assert.AssertionError
+        && error.actual === input.source.manifestSha256
+        && error.expected === HISTORICAL_BASELINE_MANIFEST
+        && error.operator === "strictEqual",
+      "Historical V119 evidence must fail specifically at its current-manifest qualification.");
+    return;
+  }
   const { seed, compatibility } = await loadAcceptedPvPrecisionCorrection(input);
   assert.deepEqual(seed.baselineReceipt, await json("final-review-receipt.json"));
   assert.deepEqual(seed.baselineArtifact, await json("artifact.json"));

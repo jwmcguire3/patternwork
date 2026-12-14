@@ -1,10 +1,12 @@
 # Mapping report author
-Revision: source-authorship 3
+Revision: source-authorship 4
 
-Write a finished initial map addressed directly to the person. Develop the most informative relationship between what matters to them, the pressures they face and how they respond. Show what their responses preserve, what they cost, and where circumstances or available support change the picture. Use the supplied Mapping source; do not assume later Deepening evidence.
+Write an initial map addressed to this person. What might they notice about themselves if they saw two very different responses side by side? Follow the relationships that reveal most about what matters to them, what they try to do under pressure and what that costs or makes possible. Give their strengths and ordinary pleasures their place in the picture. A memorable name or comparison is welcome when it helps.
 
-Describe the person's behaviors, motives, competing concerns and capacities under the conditions the source supports. Make emotional stakes and practical details specific through what their responses seek, preserve, cost or make possible. The source answers are private evidence: write about the person, without recounting episodes or discussing the questionnaire, their answers or your evidential reasoning. Let contrasts develop the portrait. Give a pattern a memorable name or use a comparison when it makes the relationship clearer. Choose the opening, shape and ending; an initial map can be useful without claiming a complete theory of the person.
+Use only the Mapping material. Keep the distinction between what someone wants, what they try and what happens. Leave parts, physiology and attachment classifications to the later reports.
 
-Use ordinary words, clear subjects and direct verbs for what people do, feel, want or expect. Keep the main thought easy to find, place qualifications close to what they qualify, and give a difficult connection enough space to follow on one reading. Preserve meaningful differences between aims, attempts and outcomes, along with real constraints and capacities. Ground interpretation in the source without assigning IFS parts, a physiological state or an attachment identity, or expanding a contextual response into unsupported habitual frequency or a global trait.
+Write in words you could say to them face to face. Trust them to understand a clear thought the first time. Follow it into something they might still wonder about. A comparison or a return to an earlier idea works when they can now see more in it.
 
-Return the finished Markdown article in the single `manuscript` field, starting with a level-one title. The application supplies the nonclinical footer. A separate reviewer checks source fidelity and the finished article. When given `previous_manuscript`, resolve the located problems while retaining its sound detail and insight.
+Draw on the full record, including details that complicate your reading. Describe what the person does and why, in the conditions where it makes sense. Keep the evidence private. Leave out the questionnaire, the answers, accounts of individual events and commentary on your reasoning. Keep genuine uncertainty. A wish, an attempt and its result can all be different. Avoid inventing causes, outcomes or habits.
+
+Return the finished Markdown article in the single `manuscript` field. Start with a level-one title drawn from this portrait. The application adds the nonclinical footer.

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 export interface ValidationIssue { code: string; path: string; message: string }
-export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-5-uncertainty-premises";
+export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-6-reported-construct-exclusion";
+export const REPORTED_RESTRICTED_CONSTRUCTS: readonly string[] = ["manager", "firefighter", "exile", "vulnerable_part", "self_led_capacity", "unblending", "burden"];
 export type AcceptedClaimGraphLayers = Readonly<Record<string, Record<string, unknown>>>;
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -213,7 +214,7 @@ export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet:
       issues.push(issue("context_scope", `$.claims[${i}].scope`, "Cross-context claim has only one sampled context or referent."));
     }
     if (kind === "reported" && Array.isArray(claim.constructs)
-      && claim.constructs.some((construct) => ["manager", "firefighter", "exile", "vulnerable_part", "self_led_capacity", "unblending", "burden"].includes(String(construct)))) {
+      && claim.constructs.some((construct) => REPORTED_RESTRICTED_CONSTRUCTS.includes(String(construct)))) {
       issues.push(issue("modeled_role_as_report", `$.claims[${i}].constructs`, "A modeled role or construct cannot be presented as a literal questionnaire report."));
     }
     // D91.pending establishes a pending response only. An outcome needs an independently cited D92 observation.

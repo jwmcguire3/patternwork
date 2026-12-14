@@ -146,7 +146,7 @@ test("exact inherited cross-layer label collisions reach review and reproduce th
     claim_graph:"pwrp71-claim-graph-formulation-2-total-diagnostics",projection:"relationship-premise-closure-1",report_type:"SYNTHESIS",
     prompt:sourceStagePrompt(value.reportSource,"SYNTHESIS","annotation"),schema:value.reportSource.schemas.reportFormulation});
   assert.notEqual(oldRules,annotationRulesDigest(value.reportSource,"SYNTHESIS"));
-  assert.equal(CLAIM_GRAPH_VERSION,"pwrp71-claim-graph-source-5-uncertainty-premises");
+  assert.equal(CLAIM_GRAPH_VERSION,"pwrp71-claim-graph-source-6-reported-construct-exclusion");
   const old = structuredClone(artifact) as Row;
   old.source_annotation.binding.annotation_rules_sha256=oldRules;
   const {content_sha256: _prior,...annotationPayload} = old.source_annotation;

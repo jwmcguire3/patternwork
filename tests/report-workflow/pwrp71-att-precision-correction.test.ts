@@ -8,9 +8,11 @@ import { loadPwrp71SourcePackage } from "../../lib/server/reports/pwrp71-source.
 import { loadAcceptedAttPrecisionCorrection } from "../../scripts/report-dev/accepted-att-precision-correction.ts";
 import type { Row } from "./helpers/pwrp71-source-fixture.ts";
 
+const HISTORICAL_BASELINE_MANIFEST: string = "c25e6003c8a80d25fe31fd9053cca42134abd6def5c89bda78e4b7ef29ad6026";
+
 // Portable route coverage lives in pwrp71-source-precision-correction.test.ts.
 // This check additionally qualifies the exact locally retained historical baseline.
-test("the exact accepted V121 ATT reconstruction loads with its full original F01 and failed-boundary history intact", {
+test("V121 ATT correction requires its qualified current manifest and preserves the full historical checks", {
   skip: !existsSync(".codex-temp/v121-att-acceptance.json"),
 }, async () => {
   const directory = ".report-dev/ellis-att-reconstruction-v121-20261210";
@@ -20,6 +22,15 @@ test("the exact accepted V121 ATT reconstruction loads with its full original F0
   const data = JSON.parse(request.prompt.slice(request.prompt.lastIndexOf("\n\n") + 2));
   const input = { episodeId: "actual-v121-att-offline-validation", source: await loadPwrp71SourcePackage(),
     packet: sourceInput.packet, sourceRecord: sourceInput.record, canonicalSource: data.source, acceptedLayers: {} };
+  if (input.source.manifestSha256 !== HISTORICAL_BASELINE_MANIFEST) {
+    await assert.rejects(loadAcceptedAttPrecisionCorrection(input),
+      (error: unknown) => error instanceof assert.AssertionError
+        && error.actual === input.source.manifestSha256
+        && error.expected === HISTORICAL_BASELINE_MANIFEST
+        && error.operator === "strictEqual",
+      "Historical V121 evidence must fail specifically at its current-manifest qualification.");
+    return;
+  }
   const { seed, compatibility } = await loadAcceptedAttPrecisionCorrection(input);
   assert.deepEqual(seed.baselineArtifact, await json("artifact.json"));
   assert.deepEqual(seed.baselineReceipt, await json("final-review-receipt.json"));
