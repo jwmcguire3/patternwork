@@ -13,7 +13,7 @@ export function offlinePwrp71StageOutput(input: {
   const { packet, request } = input;
   const inputStart = request.prompt.indexOf("\n\n{");
   if (inputStart < 0) throw new Error("Offline fixture request has no current stage input.");
-  JSON.parse(request.prompt.slice(inputStart + 2));
+  const data = JSON.parse(request.prompt.slice(inputStart + 2));
   const observation = (packet.observations as Row[])[0];
   if (!observation || typeof observation.id !== "string" || typeof observation.text !== "string") {
     throw new Error("Offline structural fixtures require a current textual observation.");
@@ -34,7 +34,8 @@ export function offlinePwrp71StageOutput(input: {
       passage_links: [{ anchor_id: "paragraph-1", claim_ids: [claim.id] }] };
   }
   if (request.schemaName.endsWith("_source_review_2")) {
-    return { verdict: "accept", revision_target: "none", issues: [],
+    return { passage_edit: null, verdict: "accept", revision_target: "none", issues: [],
+      ...(data.comparison ? { preferred_version: "original" } : {}),
       quality_assessment: { source_fidelity: "adequate", richness: "adequate", prose: "adequate" },
       summary: "Deterministic transport fixture; not an independent semantic judgment." };
   }

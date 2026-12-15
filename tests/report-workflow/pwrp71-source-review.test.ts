@@ -38,7 +38,7 @@ function annotation(label = true): JsonObject {
 }
 
 const quality = { source_fidelity: "adequate", richness: "adequate", prose: "adequate" };
-const acceptance = { verdict: "accept", revision_target: "none", issues: [], summary: "The manuscript carries the reported experience.", quality_assessment: quality };
+const acceptance = { passage_edit: null, verdict: "accept", revision_target: "none", issues: [], summary: "The manuscript carries the reported experience.", quality_assessment: quality };
 const criticism = { id: "concern-1", disposition: "blocking", category: "fidelity", owner: "manuscript", anchor_ids: ["paragraph-1"], evidence_ids: [evidenceId],
   problem: "The portrait suggests the person coined the label.", reader_impact: "A reader could attribute the wording to the person.", requested_change: "Present the label as a portrait device." };
 const revision = { ...acceptance, verdict: "revise", revision_target: "manuscript", issues: [criticism], quality_assessment: { ...quality, source_fidelity: "revise" } };

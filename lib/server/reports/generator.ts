@@ -4,7 +4,7 @@ import { buildSourceAnswerRecord } from './pwrp71-source-record.ts';
 import { SOURCE_MANUSCRIPT_SCHEMA, sourceAnnotationAuthoringSchema } from './pwrp71-source-annotation.ts';
 import { sourceReviewAuthoringSchema } from './pwrp71-source-review.ts';
 import { sourceStagePrompt } from "./pwrp71-source-prompts.ts";
-import { runSourceAuthoredReport } from './pwrp71-source-pipeline.ts';
+import { runSourceAuthoredReport, type AcceptedSourceOriginal } from './pwrp71-source-pipeline.ts';
 import { supportsSourcePrecisionCorrection, type SourcePrecisionCorrectionOutcome, type SourcePrecisionCorrectionSeed, type SourcePrecisionCorrectionStart } from './pwrp71-source-precision-correction.ts';
 import { analystSource, PIPELINE_CALL_LIMIT, type FormulationEnvelope } from "./pwrp71-formulation-core.ts";
 import { createHash } from "node:crypto";
@@ -45,7 +45,7 @@ export const PWRP71_INPUT_GUIDANCE_VERSION = "pwrp71-source-input-v3-all-lenses"
 /** Separately versioned construction strategy; historical source guidance remains loadable. */
 export const PWRP71_REPAIR_STRATEGY_VERSION = "pwrp71-scoped-repair-brief-v2";
 /** Budgeted structural/coverage correction after a fresh generation's semantic revision. */
-export const PWRP71_GENERATION_REPAIR_VERSION = "pwrp71-source-generation-v4-all-lenses";
+export const PWRP71_GENERATION_REPAIR_VERSION = "pwrp71-source-generation-v5-compared-edits";
 export const PWRP71_SCOPE_GUIDANCE_VERSION = "pwrp71-episode-context-guidance-v3";
 export const PWRP71_SCOPE_CONSTRUCTION_GUIDANCE = {
   version: PWRP71_SCOPE_GUIDANCE_VERSION,
@@ -179,7 +179,11 @@ function failure(
   return { ok: false, failure: { reportType, code, message, issues, usages, retryable } };
 }
 
-export async function generateCanonicalReport(options: GenerateCanonicalReportOptions): Promise<ReportGenerationOutcome & { readonly sourcePrecisionCorrection?: SourcePrecisionCorrectionOutcome }> {
+export async function generateCanonicalReport(options: GenerateCanonicalReportOptions): Promise<ReportGenerationOutcome & {
+  readonly sourcePrecisionCorrection?: SourcePrecisionCorrectionOutcome;
+  /** Inspection only. A failed optional attempt still has no deliverable value. */
+  readonly acceptedOriginal?: AcceptedSourceOriginal;
+}> {
   if (options.sourcePrecisionCorrection && (options.contractVersion !== "v7.1" || !supportsSourcePrecisionCorrection(options.reportType)
     || options.formulationSeed || options.continuation || options.reviewRetry || options.citationClosure)) {
     return failure(options.reportType, "precision_correction_scope", "A declared precision correction requires a supported v7.1 baseline and cannot be combined with another recovery entry.", [], []);
@@ -230,6 +234,12 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
   let validationIssues: readonly ValidationIssue[] = [];
   let callOrdinal = 0;
   let lastAttemptId = "";
+  let acceptedOriginal: AcceptedSourceOriginal | undefined;
+  function generationFailure(code: string, message: string, issues: readonly ValidationIssue[] = [], retryable = false) {
+    // A failed improvement must never restart the entire accepted report.
+    return { ...failure(options.reportType, code, message, issues, usages, retryable && !acceptedOriginal),
+      ...(acceptedOriginal ? { acceptedOriginal } : {}) };
+  }
 
   const call = async (
     tierIndex: number,
@@ -347,6 +357,7 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
         onReview: async (receipt, attemptId) => {
           await options.onPwrp71Event?.({type: 'review_receipt', attemptId, reportType: options.reportType, receipt: receipt as unknown as JsonObject, verdict: receipt.verdict});
         },
+        onAcceptedOriginal: original => { acceptedOriginal = original; },
         onRepair: async (triggerAttemptId, _target, issueCount, reason) => {
           await options.onPwrp71Event?.({type: 'repair_decision', triggerAttemptId, reportType: options.reportType, reason: reason ?? 'review_revise', issueCount});
         },
@@ -360,7 +371,7 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
           await options.onPwrp71Event?.({type: 'source_stage_validation', stage, attemptId, reportType: options.reportType, issues});
         },
       });
-      if (!staged.ok) return { ...failure(options.reportType, staged.code, staged.message, staged.issues, usages),
+      if (!staged.ok) return { ...generationFailure(staged.code, staged.message, staged.issues),
         ...(staged.precisionCorrection ? { sourcePrecisionCorrection: staged.precisionCorrection } : {}) };
       return {ok: true, value: {reportType: options.reportType, artifact: staged.artifact, usage: totalUsage(usages)},
         ...(staged.precisionCorrection ? { sourcePrecisionCorrection: staged.precisionCorrection } : {})};
@@ -388,11 +399,11 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
     if (checked.ok) return { ok: true, value: { reportType: options.reportType, artifact: checked.artifact, usage: totalUsage(usages) } as GeneratedCanonicalArtifact };
     return failure(options.reportType, "artifact_validation_failed", "Canonical artifact failed after one repair and one-tier escalation.", checked.issues, usages);
   } catch (error) {
-    if (error instanceof StoppedProviderResponse) return failure(options.reportType, error.result.kind, error.message, [invalidJsonIssue(error.result)], usages);
-    if (error instanceof ReportCostCapError) return failure(options.reportType, "cost_cap_exceeded", error.message, [], usages);
-    if (error instanceof QualificationAttemptError && error.code === "budget_blocked") return failure(options.reportType, "cost_cap_exceeded", error.message, [], usages);
-    if (error instanceof OpenRouterTransportError) return failure(options.reportType, error.kind, error.message, [], usages, error.retryable);
-    return failure(options.reportType, "generation_error", error instanceof Error ? error.message : String(error), [], usages);
+    if (error instanceof StoppedProviderResponse) return generationFailure(error.result.kind, error.message, [invalidJsonIssue(error.result)]);
+    if (error instanceof ReportCostCapError) return generationFailure("cost_cap_exceeded", error.message);
+    if (error instanceof QualificationAttemptError && error.code === "budget_blocked") return generationFailure("cost_cap_exceeded", error.message);
+    if (error instanceof OpenRouterTransportError) return generationFailure(error.kind, error.message, [], error.retryable);
+    return generationFailure("generation_error", error instanceof Error ? error.message : String(error));
   }
 }
 

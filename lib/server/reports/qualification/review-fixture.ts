@@ -9,15 +9,16 @@ export function structuralReviewFixture(input: {
   verdict?: "accept" | "revise" | "invalid_input"; issues?: JsonObject[];
 }): JsonObject {
   const { source, packet, artifact, verdict = "accept", issues = [] } = input;
-  const owners = new Set(issues.map(issue => issue.owner));
+  const blockers = issues.filter(issue => issue.disposition === "blocking");
+  const owners = new Set(blockers.map(issue => issue.owner));
   const revision_target = owners.has("source") ? "source" : owners.has("manuscript") ? "manuscript"
     : owners.has("annotation") ? "annotation" : "none";
   return prepareSourceReview({
-    verdict, revision_target, issues,
+    passage_edit: null, verdict, revision_target, issues,
     quality_assessment: {
-      source_fidelity: issues.some(issue => ["source_invalid", "fidelity", "omission"].includes(String(issue.category))) ? "revise" : "adequate",
-      richness: issues.some(issue => issue.category === "richness") ? "revise" : "adequate",
-      prose: issues.some(issue => issue.category === "prose") ? "revise" : "adequate",
+      source_fidelity: blockers.some(issue => ["source_invalid", "fidelity", "omission"].includes(String(issue.category))) ? "revise" : "adequate",
+      richness: blockers.some(issue => issue.category === "richness") ? "revise" : "adequate",
+      prose: blockers.some(issue => issue.category === "prose") ? "revise" : "adequate",
     },
     summary: "Deterministic transport fixture; this is not an independent semantic judgment.",
   }, artifact, packet, source);

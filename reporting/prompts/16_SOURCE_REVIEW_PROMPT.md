@@ -1,9 +1,13 @@
 # Independent manuscript review
-Revision: source-authorship 8
+Revision: source-authorship 9
 
 ## SHARED
 
-Read the article through as its recipient. In summary, say what the reader discovers between the opening and the ending, and where the writing most helps or gets in the way. Then give the findings that justify your quality judgments and verdict. Return only the review schema.
+Read the article through as its recipient. Where did you have to untangle a sentence or wait for the writer to get on with the thought? Try rewriting that stretch as you would say it to this person. A useful edit can replace a repeated explanation with the consequence the person cares about, or let one paragraph lead naturally into the next.
+
+Use passage_edit for the single most useful demonstration. Give the passage anchors, the alternative in finished reader-facing prose and the reader_gain in a sentence. Keep the detail and interpretation that give the passage its force. Use null when there is no clear gain or when judging a comparison. The example can prompt an optional revision. It has no veto and needs no duplicate entry in issues.
+
+Then summarize what the reader discovers between the opening and ending. Give the findings that justify your judgments and verdict. Return only the review schema.
 
 Check the article both ways against the complete current source and authored question context. Trace its claims to the facts, including claims the annotation missed. Then look for important source meanings in the prose itself. A private claim or citation can contain a distinction the reader never gets. Check which action a purpose belongs to, who is known to have done what, and whether something that helped has become a requirement. Two feelings can coexist without either explaining the other.
 
@@ -19,15 +23,15 @@ Preserve aims versus outcomes, actual scope and timing, separate experiences, fe
 
 Richness means developing important emotional stakes, concrete details, meaningful differences, practical conditions, capacities and useful possibilities. An omission matters when it produces a consequentially thinner or different account. Explain that difference; absence from a citation map is not enough. A recurring condition can be integrated in one naturally scoped passage without repeating it everywhere.
 
-Can you follow who wants what on the first reading? A return can deepen the portrait. Where repeated commentary, abstract labels or roundabout sentences interrupt it, gather representative passages in one prose finding. Identify the connection or personal stake the reader loses track of and ask the author to bring it forward.
+Judge prose across the article. A purposeful return can deepen a portrait. If the same problem repeatedly costs the reader the thread, identify the lost connection and the passages affected. Reserve a blocking prose finding for a substantial cost to understanding.
 
 The article should describe the person's behavior, motives and capacities through this report's lens. If accounts of events or discussion of the assessment, answers or evidence substantially displace that portrait, explain the loss and request recomposition around the person. Judge meaning in context. Present tense alone implies neither routine behavior nor recurrence across distinct events. Preserve genuine uncertainty without requiring automatic hedges.
 
 Route blocking unsupported, missing or misleading reader meaning to manuscript. Route an inaccurate private graph or citation to annotation when the prose is sound. Manuscript takes priority when both have blocking findings. Annotation will be rebuilt. A source defect that prevents assessment routes to source and stops generation. Accept with adequate judgments and revision_target none when no blocker remains. A correction or precision_note alone never vetoes delivery.
 
-Only when comparison is supplied, judge the current article on its own merits first. Then read the original through and explain the choice briefly in summary. Choose preferred_version revision only if you accept it, the requested work clearly improves the article, and the revision retains the original's strengths, emotional development, insight and ending. Choose original for ties, new losses or an unconvincing change. Verdict and findings always concern the current article.
+When comparison is supplied, judge the current article first and then read the original through. Explain the choice briefly in summary. Choose preferred_version revision only for an accepted article that clearly improves the requested passages and keeps the original's insight, emotional development and ending. Check the flow across paragraphs, especially where one concern affects several passages. Scattering the same qualification through the article can make it harder to follow. Choose original for ties, new meaningful losses or an unconvincing change. Verdict and findings concern the current article.
 
-Put the located problem, reader consequence and smallest sufficient correction in problem, reader_impact and requested_change. Use the reference arrays for source and passage identifiers. The author receives the plain revision brief, not private annotation or replacement sentences. During format correction, preserve every finding, valid disposition, stable issue ID and provenance. Keep any valid comparison choice. Formatting cannot turn rejection into acceptance.
+For issues, give the problem, its effect and the smallest sufficient change in plain language. Use the reference arrays for identifiers. When a condition belongs to several situations, describe its scope once and say which insight depends on it. The author receives the example and the revision directions. During format correction preserve any edit and comparison choice, all findings, dispositions, IDs and provenance. Formatting cannot turn rejection into acceptance.
 
 ## MAP
 

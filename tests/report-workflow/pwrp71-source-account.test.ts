@@ -205,7 +205,7 @@ test("all five report types preserve the writer view and canonical evidence acro
         if (manuscriptCalls === 3) return { manuscript: manuscript.replace("calls the response", "names the response") };
       }
       if (request.schemaName.includes("_source_review_") && ++reviewCalls === 1) {
-        return { verdict: "revise", revision_target: "manuscript", summary: "Clarify who chose the name.",
+        return { passage_edit: null, verdict: "revise", revision_target: "manuscript", summary: "Clarify who chose the name.",
           quality_assessment: { source_fidelity: "revise", richness: "adequate", prose: "adequate" },
           issues: [{ id: "issue-1", disposition: "blocking", category: "fidelity", owner: "manuscript",
             anchor_ids: ["paragraph-1"], evidence_ids: [observationId],
