@@ -198,7 +198,7 @@ export function annotationRulesDigest(source: Pwrp71SourcePackage, reportType: R
     contract: ANNOTATION_CONTRACT,
     compiler: FORMULATION_COMPILER,
     claim_graph: CLAIM_GRAPH_VERSION,
-    projection: "relationship-premise-closure-and-distinct-name-records-2",
+    projection: "relationship-premise-closure-and-distinct-name-records-3",
     report_type: reportType,
     prompt: sourceStagePrompt(source, reportType, "annotation"),
     schema: source.schemas.reportFormulation,
@@ -207,7 +207,7 @@ export function annotationRulesDigest(source: Pwrp71SourcePackage, reportType: R
   });
 }
 
-function projectAnnotationGraph(compiled: Row): Row {
+function projectAnnotationGraph(compiled: Row, authored: Row): Row {
   const graph = Object.fromEntries([...graphFields, "passage_links"].map(field => [field, compiled[field]]));
   if (Object.hasOwn(compiled, "layer_references")) graph.layer_references = compiled.layer_references;
   // Keep the complete authored receipt. Only identical rows are redundant in
@@ -219,17 +219,27 @@ function projectAnnotationGraph(compiled: Row): Row {
     seenNames.add(key);
     return true;
   });
-  const claimKinds = new Map(rows(graph.claims).map(claim => [claim.id, claim.kind]));
+  const claims = new Map(rows(authored.claims).map(claim => [claim.id, claim]));
   const relationships = rows(graph.relationships).map(relationship => {
     const claimIds: string[] = relationship.claim_ids;
-    if (!claimIds.some(id => claimKinds.get(id) === "reported")) return relationship;
-    const interpretations = claimIds.filter(id => claimKinds.get(id) === "supported_interpretation");
-    if (!interpretations.length) return relationship;
+    const interpretations = claimIds.filter(id => claims.get(id)?.kind === "supported_interpretation");
+    if (!interpretations.length || interpretations.length === claimIds.length) return relationship;
 
     const premises = new Set(claimClosure(compiled, interpretations));
     return {
       ...relationship,
-      claim_ids: claimIds.filter(id => claimKinds.get(id) !== "reported" || !premises.has(id)),
+      claim_ids: claimIds.filter(id => {
+        const claim = claims.get(id);
+        if (claim?.kind === "reported") return !premises.has(id);
+        // A downstream question is still visible in claims and passage links.
+        // Exclude it from asserted support only if it contributes no evidence
+        // or premises beyond the relationship's own settled interpretations.
+        if (claim?.kind !== "open_question" || claim.direct_evidence_ids.length
+          || claim.direct_counterevidence_ids.length || claim.sequence_edge_ids.length) return true;
+        const dependencies: string[] = claim.depends_on_claim_ids;
+        return !dependencies.length || !dependencies.every(dep => premises.has(dep)
+          && ["reported", "supported_interpretation"].includes(claims.get(dep)?.kind));
+      }),
     };
   });
   return { ...graph, relationships };
@@ -349,7 +359,7 @@ export function compileSourceAnnotation(input: {
   };
   const compiled = compileFormulation(plain(authored), packet, draftBinding);
   if (compiled.issues.length) return { ok: false, issues: compiled.issues };
-  const graph = projectAnnotationGraph(compiled.value);
+  const graph = projectAnnotationGraph(compiled.value, compiled.authored);
   const problems = [...annotationGraphIssues(graph, manuscript, anchors), ...sourceGraphLensIssues(graph, reportType, acceptedLayers)];
   if (problems.length) return { ok: false, issues: problems };
 

@@ -273,6 +273,43 @@ test("IFS projects redundant reported relationship premises through the interpre
   assert.equal(compileSourceAnnotation({ ...input, annotationRulesSha256: priorRules }).issues[0]?.code, "annotation_rules_binding");
 });
 
+test("a question about a supported relationship remains visible without becoming evidence for it", async () => {
+  const input = await relationshipAnnotationFixture();
+  const [report, premise, interpretation] = input.authored.claims;
+  const second = { ...interpretation, id: "other-view", depends_on_claim_ids: [interpretation.id] };
+  const question = { ...interpretation, id: "question", kind: "open_question", constructs: [],
+    text: "Is speaking easier after the pause?", depends_on_claim_ids: [report.id, premise.id, interpretation.id] };
+  const unrelated = { ...report, id: "other-report" };
+  const supported = [interpretation.id, second.id];
+  const links = input.authored.passage_links.map(link => link.anchor_id === "paragraph-3"
+    ? { ...link, claim_ids: [...link.claim_ids, second.id, question.id] } : link);
+  const make = (claim = question, ids = [...supported, claim.id]) => ({
+    ...input.authored, claims: [...input.authored.claims, second, unrelated, claim], passage_links: links,
+    relationships: [{ ...input.authored.relationships[0], claim_ids: ids }],
+  });
+  const authored = make();
+  const result = compileSourceAnnotation({ ...input, authored });
+  assert.ok(result.ok, JSON.stringify(result.issues));
+  const annotation = result.value.source_annotation as JsonObject;
+  assert.deepEqual(annotation.authored, make());
+  const graph = annotation.graph as JsonObject;
+  assert.deepEqual(graph.relationships, make(question, supported).relationships);
+  assert.deepEqual(graph.passage_links, links);
+  assert.ok((graph.claims as JsonObject[]).some(claim => claim.id === question.id && claim.kind === "open_question"));
+  assert.deepEqual(validateCurrentPwrp71Artifact({ value: result.value, reportType: "IFS",
+    snapshotId: String(input.packet.snapshot_id), packet: input.packet, source: input.source }), result);
+  for (const invalid of [
+    make(question, [question.id]),
+    make({ ...question, depends_on_claim_ids: [interpretation.id, unrelated.id] }),
+    make({ ...question, kind: "not_assessed" }),
+    make({ ...question, direct_evidence_ids: report.direct_evidence_ids }),
+    make({ ...question, direct_counterevidence_ids: report.direct_counterevidence_ids }),
+  ]) {
+    const rejected = compileSourceAnnotation({ ...input, authored: invalid });
+    assert.ok(rejected.issues.some(issue => issue.code === "relationship_claim"), JSON.stringify(rejected.issues));
+  }
+});
+
 test("IFS still rejects relationship links without eligible interpretation support", async () => {
   const input = await relationshipAnnotationFixture();
   const [report, premise, interpretation] = input.authored.claims;
