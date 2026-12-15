@@ -55,7 +55,16 @@ test("all five lenses author from answers, annotate exact prose, and independent
     assert.equal(requestData(requests[2]).manuscript, value.manuscript);
     assert.equal(requestData(requests[2]).source.authored_question_context.observations[0].option_text, observation.text);
     assert.equal(requestData(requests[2]).source.authored_question_context.observations[0].prompt, sourceQuestion.prompt);
-    assert.equal(Object.keys(requestData(requests[2]))[0], "manuscript");
+    assert.deepEqual(Object.keys(requestData(requests[2])), [
+      "source", ...(type === "SYNTHESIS" ? ["accepted_layer_sources"] : []), "anchors", "annotation", "manuscript",
+    ]);
+    assert.ok(requestData(requests[2]).anchors.some((anchor: Row) => anchor.anchor_id === "paragraph-1"));
+    assert.ok(requestData(requests[2]).annotation.claims.length);
+    assert.match(requests[2].system, /Start issues with the useful prose edits/u);
+    assert.match(requests[2].system, /Then check the manuscript/u);
+    assert.ok(requests[2].system.indexOf("Start issues with the useful prose edits") < requests[2].system.indexOf("Then check the manuscript"));
+    assert.match(requests[2].system, /needs no evidence IDs/u);
+    assert.match(requests[2].system, /Choose original for a tie/u);
     const reviewFields = requests[2].schema.properties as Row;
     assert.deepEqual(Object.keys(reviewFields), ["summary", "issues", "quality_assessment", "revision_target", "verdict", "proposed_manuscript"]);
     assert.match(requests[2].system, /proposed_manuscript/u);
@@ -246,7 +255,10 @@ test("review format correction preserves the located criticism and repair owners
       reviews++;
       if (reviews === 1) return revision(value, "manuscript", { anchor_ids: ["unknown-anchor"] });
       if (reviews === 2) {
-        const correction = requestData(request).format_correction;
+        const data = requestData(request);
+        assert.deepEqual(Object.keys(data), ["source", "anchors", "annotation", "manuscript", "format_correction"]);
+        assert.equal(data.manuscript, value.manuscript);
+        const correction = data.format_correction;
         assert.ok(correction.validation_issues.some((issue: Row) => issue.code === "review_reference"));
         assert.equal(correction.previous_output.issues[0].reader_impact, (revision(value, "manuscript").issues as Row[])[0].reader_impact);
         return revision(value, "manuscript");

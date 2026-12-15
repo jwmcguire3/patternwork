@@ -14,7 +14,7 @@ const layersPromise = acceptedSourceLayers();
 function finding(value: SourceFixture, category: string, disposition = "correction"): JsonObject {
   return {
     id: `finding-${category}-${disposition}`, disposition, category, owner: "manuscript",
-    anchor_ids: category === "omission" ? [] : ["paragraph-1"], evidence_ids: [value.observationId],
+    anchor_ids: category === "omission" ? [] : ["paragraph-1"], evidence_ids: category === "prose" ? [] : [value.observationId],
     problem: `The ${category} finding needs a more precise account.`,
     reader_impact: `The reader could miss the distinction in the ${category} account.`,
     requested_change: `Clarify the ${category} distinction in the manuscript.`,
@@ -23,7 +23,7 @@ function finding(value: SourceFixture, category: string, disposition = "correcti
 }
 
 async function run(type: ReportType, options: {
-  proposal?: string | null;
+  proposal?: string | null | ((value: SourceFixture) => string);
   initial?: (value: SourceFixture) => JsonObject[];
   fresh?: JsonObject;
   freshRetry?: JsonObject;
@@ -34,7 +34,7 @@ async function run(type: ReportType, options: {
   let reviews = 0;
   const result = await generateCanonicalReport(sourceOptions(value, sourceProvider(value, (request): JsonObject | undefined => {
     if (request.schemaName.includes("_source_review_")) {
-      if (reviews++ === 0) return { ...sourceAcceptance, proposed_manuscript: options.proposal === undefined ? revised : options.proposal,
+      if (reviews++ === 0) return { ...sourceAcceptance, proposed_manuscript: typeof options.proposal === "function" ? options.proposal(value) : options.proposal === undefined ? revised : options.proposal,
         issues: options.initial?.(value) ?? [finding(value, "fidelity")] };
       if (reviews > 2 && options.freshRetry) return options.freshRetry;
       return options.fresh ?? { ...sourceAcceptance, preferred_version: "revision" };
@@ -49,6 +49,40 @@ function receipts(events: Pwrp71GenerationEvent[]) {
 }
 
 for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
+  test(`${type} carries editorial and source corrections through a separate comparison`, async () => {
+    const sentence = "The response is called Pause in this portrait.";
+    const sourceSentence = (value: SourceFixture) => `The recalled response was “${String((value.packet.observations as JsonObject[])[0].text)}”`;
+    const proposal = (value: SourceFixture) => revised.replace(sentence, `${sentence} ${sourceSentence(value)}`);
+    const { result, requests, events, value } = await run(type, {
+      proposal,
+      initial: value => [
+        { ...finding(value, "fidelity"), requested_change: sourceSentence(value) },
+        { ...finding(value, "prose"), requested_change: sentence },
+      ],
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    if (!result.ok) return;
+    const first = requestData(requests[2]);
+    const compared = requestData(requests[4]);
+    const keys = ["source", ...(type === "SYNTHESIS" ? ["accepted_layer_sources"] : []), "anchors", "annotation"];
+    assert.deepEqual(Object.keys(first), [...keys, "manuscript"]);
+    assert.deepEqual(Object.keys(compared), [...keys, "comparison", "manuscript"]);
+    assert.equal(first.manuscript, manuscript);
+    assert.equal(compared.manuscript, proposal(value));
+    const problems = compared.comparison.problems as JsonObject[];
+    const prose = problems.find(problem => problem.requested_change === sentence);
+    const fidelity = problems.find(problem => problem.requested_change === sourceSentence(value));
+    assert.equal(problems.length, 2);
+    assert.deepEqual(prose?.passages, ["This portrait calls the response Pause."]);
+    assert.deepEqual(prose?.answer_excerpts, []);
+    assert.deepEqual(fidelity?.passages, ["This portrait calls the response Pause."]);
+    assert.ok(first.source.observations.some((observation: JsonObject) => observation.id === value.observationId));
+    const reviewedIssues = (receipts(events)[0].receipt.review as JsonObject).issues as JsonObject[];
+    assert.ok(reviewedIssues.some(issue => issue.category === "fidelity" && (issue.evidence_ids as string[]).includes(value.observationId)));
+    assert.equal(events.filter(event => event.type === "repair_decision").length, 1);
+    assert.equal((result.value.artifact as Pwrp71ReportArtifact).draft.manuscript, proposal(value));
+  });
+
   test(`${type} annotates the reviewer's proposal and independently compares it`, async () => {
     const { result, requests, events, value, layers } = await run(type, { initial: value => [
       finding(value, "omission"), finding(value, "prose"), finding(value, "fidelity"), finding(value, "richness", "precision_note"),
@@ -62,12 +96,13 @@ for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
     assert.equal(annotation.repair, undefined);
     const comparison = requestData(requests[4]).comparison;
     assert.equal(comparison.original_manuscript, manuscript);
-    assert.deepEqual(comparison.problems.map((problem: Record<string, unknown>) => problem.problem),
-      ["omission", "prose", "fidelity"].map(category => `The ${category} finding needs a more precise account.`));
+    assert.deepEqual(comparison.problems.map((problem: Record<string, unknown>) => problem.problem).sort(),
+      ["omission", "prose", "fidelity"].map(category => `The ${category} finding needs a more precise account.`).sort());
     assert.ok(comparison.problems.every((problem: Record<string, unknown>) =>
       !("alternative" in problem) && !("reader_gain" in problem) && !("proposed_manuscript" in problem)));
-    assert.deepEqual(comparison.problems[0].passages, []);
-    assert.deepEqual(comparison.problems[1].passages, ["This portrait calls the response Pause."]);
+    const problems = comparison.problems as { problem: string; passages: string[] }[];
+    assert.deepEqual(problems.find(item => item.problem.includes("omission"))?.passages, []);
+    assert.deepEqual(problems.find(item => item.problem.includes("prose"))?.passages, ["This portrait calls the response Pause."]);
     const decision = events.filter(event => event.type === "repair_decision");
     assert.equal(decision.length, 1);
     assert.equal(decision[0].reason, "accepted_correction");

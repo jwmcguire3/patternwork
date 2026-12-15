@@ -233,9 +233,11 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     const annotation = object(artifact.source_annotation)!;
     const result = await stage({
       stage: "source_review", data: {
-        manuscript: artifact.draft.manuscript, source: canonicalSource, ...layerInput, anchors: annotation.anchors,
+        source: canonicalSource, ...layerInput, anchors: annotation.anchors,
         annotation: providerAnnotation(object(annotation.graph)!),
         ...(comparison ? { comparison } : {}),
+        // Finish the reading material with the uninterrupted article under review.
+        manuscript: artifact.draft.manuscript,
       }, mode,
       validate: ({ raw }) => validateSourceReview({ value: prepareSourceReview(raw, artifact, packet, source), artifact, packet, source, acceptedLayers, expectedComparison: Boolean(comparison) }),
       preserve: (previous, corrected) => sourceReviewCorrectionIssues(previous.raw, corrected.raw),
