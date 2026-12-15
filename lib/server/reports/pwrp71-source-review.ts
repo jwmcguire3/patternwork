@@ -160,7 +160,7 @@ function referenceIssues(review: SourceReview, artifact: Pwrp71ReportArtifact, p
       issues.push(issue("review_omission_evidence", `${path}.evidence_ids`, "Ground a consequential omission in the neglected answers."));
     }
     if ((row.disposition === "precision_note" || (row.disposition === "correction" && row.category !== "prose")) && row.evidence_ids.length === 0) {
-      issues.push(issue("review_precision_evidence", `${path}.evidence_ids`, "Ground the nonblocking manuscript finding in the current source."));
+      issues.push(issue("review_precision_evidence", `${path}.evidence_ids`, "Ground the nonblocking finding in the current source."));
     }
     if (row.owner === "manuscript" && row.category !== "omission" && row.anchor_ids.length === 0) {
       issues.push(issue("review_passage_required", `${path}.anchor_ids`, "Locate the manuscript problem in a current passage."));
@@ -188,8 +188,10 @@ function verdictIssues(review: SourceReview): ValidationIssue[] {
     if (row.disposition === "precision_note" && (!["fidelity", "omission", "richness"].includes(row.category) || row.owner !== "manuscript")) {
       issues.push(issue("review_precision_scope", `$.issues[${index}].disposition`, "Only a manuscript fidelity, omission or richness finding can be a nonblocking precision note."));
     }
-    if (row.disposition === "correction" && row.owner !== "manuscript") {
-      issues.push(issue("review_correction_scope", `$.issues[${index}].disposition`, "Only a manuscript finding can request an optional correction."));
+    // Keep minor annotation findings in the receipt. Only manuscript concerns
+    // reach the writer, and only blocking findings initiate a required repair.
+    if (row.disposition === "correction" && row.owner === "source") {
+      issues.push(issue("review_correction_scope", `$.issues[${index}].disposition`, "An invalid source prevents review and must be blocking."));
     }
     const expectedOwner = row.category === "source_invalid" ? "source" : row.category === "annotation" ? "annotation" : "manuscript";
     if (row.owner !== expectedOwner) issues.push(issue("review_owner", `$.issues[${index}].owner`, "Assign the issue to the stage that can resolve it."));

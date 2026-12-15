@@ -1,5 +1,5 @@
 # Independent manuscript review
-Revision: source-authorship 11
+Revision: source-authorship 12
 
 ## SHARED
 
@@ -11,8 +11,8 @@ Then check the manuscript against the full source and authored questions in both
 
 Judge source fidelity, richness and prose separately. Grounded interpretation, creative names, comparisons and purposeful recaps are welcome. Leave matters of taste in the summary. For each real finding, identify its effect on the reader and choose a disposition.
 
-- blocking means the article would leave a substantial misunderstanding or is genuinely hard to read. Explain why delivery should wait. Source and annotation defects also use blocking.
-- correction means a worthwhile edit to an acceptable article. A single hard sentence, a missed connection or a local change of meaning can qualify. The reader need not lose the whole thread.
+- blocking means a substantial misunderstanding, genuinely hard reading, an invalid source or a private error that undermines support for the article or a later interpretation. Explain why delivery should wait.
+- correction means a worthwhile edit to an acceptable article, even for a single sentence. For minor imprecision confined to a private claim, use annotation as owner and cite the current evidence. This records the concern without changing the article or its supporting record.
 - precision_note records a small source nuance that would add little on its own. It can accompany a required rewrite. Reserve it for manuscript fidelity, omission or richness.
 
 Locate manuscript findings in the article and cite the relevant current evidence for source concerns. An omitted meaning can be located by its evidence alone. Judge the account as a whole. There is no quota for findings or details.
@@ -35,11 +35,11 @@ During format correction preserve the exact proposed manuscript or null, any com
 
 ## Final edition
 
-Use null for proposed_manuscript when comparing versions, when the verdict is revise or invalid_input, or when you cannot make a clear improvement. Otherwise, if the manuscript is acceptable and you can make it appreciably more accurate or easier to read, give the complete edited article in proposed_manuscript. Start with the Markdown title. Leave the footer to the application.
+Use null for proposed_manuscript when comparing versions or when the verdict is revise or invalid_input. For an accepted article, propose an edition only if the whole piece gains in accuracy or ease of reading. Otherwise use null.
 
-Carry your line edits through the whole article. Read the joins. After cutting an explanation, let the next paragraph pick up what the person might still wonder about. Work factual corrections into that movement. A shared condition may be clearest once, where it changes what the reader understands.
+Read each change with the paragraphs on either side. When a line goes too far, correct the claim and keep the insight that leads into the next thought. If one effort makes another harder, keep that connection. Cut the explanation a reader can supply, leaving the words that make them feel the cost.
 
-Preserve concrete details, distinct motives, emotional stakes, grounded connections and an earned ending. Leave out individual episodes, the assessment and commentary on what the evidence permits.
+For a proposal, include the complete edited article from its Markdown title through its ending. Keep concrete details, distinct motives and the strongest turns of phrase. Leave out individual episodes, the assessment and commentary on the evidence. The application adds the footer.
 
 ## MAP
 

@@ -22,6 +22,11 @@ function finding(value: SourceFixture, category: string, disposition = "correcti
   };
 }
 
+function annotationFinding(value: SourceFixture): JsonObject {
+  return { ...finding(value, "annotation"), owner: "annotation", problem: "The passage link needs a more precise label.",
+    requested_change: "Correct the annotation link." };
+}
+
 async function run(type: ReportType, options: {
   proposal?: string | null | ((value: SourceFixture) => string);
   initial?: (value: SourceFixture) => JsonObject[];
@@ -85,7 +90,7 @@ for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
 
   test(`${type} annotates the reviewer's proposal and independently compares it`, async () => {
     const { result, requests, events, value, layers } = await run(type, { initial: value => [
-      finding(value, "omission"), finding(value, "prose"), finding(value, "fidelity"), finding(value, "richness", "precision_note"),
+      finding(value, "omission"), finding(value, "prose"), finding(value, "fidelity"), finding(value, "richness", "precision_note"), annotationFinding(value),
     ] });
     assert.equal(result.ok, true, JSON.stringify(result));
     if (!result.ok) return;
@@ -96,6 +101,8 @@ for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
     assert.equal(annotation.repair, undefined);
     const comparison = requestData(requests[4]).comparison;
     assert.equal(comparison.original_manuscript, manuscript);
+    assert.ok(!JSON.stringify(comparison.problems).includes("Correct the annotation link."));
+    assert.ok(!JSON.stringify(requestData(requests[3])).includes("Correct the annotation link."));
     assert.deepEqual(comparison.problems.map((problem: Record<string, unknown>) => problem.problem).sort(),
       ["omission", "prose", "fidelity"].map(category => `The ${category} finding needs a more precise account.`).sort());
     assert.ok(comparison.problems.every((problem: Record<string, unknown>) =>
@@ -109,6 +116,8 @@ for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
     assert.equal(decision[0].issueCount, 3);
     const reviews = receipts(events);
     assert.equal(reviews.length, 2);
+    assert.ok(((reviews[0].receipt.review as JsonObject).issues as JsonObject[]).some(issue =>
+      issue.category === "annotation" && issue.owner === "annotation" && issue.disposition === "correction"));
     const artifact = result.value.artifact as Pwrp71ReportArtifact;
     assert.equal(artifact.draft.manuscript, revised);
     assert.equal(reviews[1].receipt.reviewed_draft_sha256, digest(artifact.draft));
@@ -127,7 +136,42 @@ for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
     assert.equal(events.some(event => event.type === "repair_decision"), false);
     if (result.ok) assert.equal((result.value.artifact as Pwrp71ReportArtifact).draft.manuscript, manuscript);
   });
+
+  test(`${type} keeps a minor annotation correction in the approval without another call`, async () => {
+    const { result, requests, events, value, layers } = await run(type, { proposal: null, initial: value => [annotationFinding(value)] });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(requests.map(request => request.schemaName.match(/_(manuscript|annotation|source_review)_/u)?.[1]),
+      ["manuscript", "annotation", "source_review"]);
+    assert.equal(events.some(event => event.type === "repair_decision"), false);
+    const review = receipts(events)[0].receipt.review as JsonObject;
+    assert.deepEqual(review.issues, [annotationFinding(value)]);
+    if (!result.ok) return;
+    const artifact = result.value.artifact as Pwrp71ReportArtifact;
+    assert.equal(artifact.draft.manuscript, manuscript);
+    const checked = validateCurrentPwrp71Artifact({ value: artifact, reportType: type, packet: value.packet,
+      source: value.reportSource, snapshotId: String(value.packet.snapshot_id), acceptedLayers: layers });
+    assert.equal(checked.ok, true, JSON.stringify(checked.issues));
+  });
 }
+
+test("a minor private note on the preferred State edit does not discard it or request another review", async () => {
+  const value = await sourceFixture("PV");
+  const note = annotationFinding(value);
+  const { result, requests, events } = await run("PV", { fresh: {
+    ...sourceAcceptance, preferred_version: "revision", issues: [finding(value, "prose"), note],
+  } });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (!result.ok) return;
+  const final = result.value.artifact as Pwrp71ReportArtifact;
+  assert.equal(requests.length, 5);
+  assert.equal(final.draft.manuscript, revised);
+  const approvals = receipts(events);
+  assert.equal(approvals.length, 2);
+  const approval = approvals[1].receipt;
+  assert.equal(approval.reviewed_draft_sha256, digest(final.draft));
+  assert.equal(approval.reviewed_source_annotation_sha256, (final.source_annotation as JsonObject).content_sha256);
+  assert.deepEqual((approval.review as JsonObject).issues, [finding(value, "prose"), note]);
+});
 
 test("a proposal without correction issues counts as one decision and cannot start another correction", async () => {
   const value = await sourceFixture("MAP");
