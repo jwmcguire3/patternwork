@@ -33,7 +33,7 @@ export interface SourceAuthoredReportOptions {
   readonly call: (stage: SourceStage, data: JsonObject, mode: SourceCallMode) => Promise<SourceResponse>;
   readonly onAnnotation?: (artifact: Pwrp71ReportArtifact, attemptId: string) => SideEffect;
   readonly onReview?: (receipt: Pwrp71StructuralReviewReceipt, attemptId: string) => SideEffect;
-  readonly onRepair?: (triggerAttemptId: string, target: RepairTarget, issueCount: number) => SideEffect;
+  readonly onRepair?: (triggerAttemptId: string, target: RepairTarget, issueCount: number, reason?: "accepted_correction") => SideEffect;
   readonly onPrecisionCorrectionStart?: (start: SourcePrecisionCorrectionStart) => SideEffect;
   readonly onPrecisionCorrectionResult?: (result: SourcePrecisionCorrectionOutcome) => SideEffect;
   readonly onDiagnostics?: (stage: SourceStage, attemptId: string, issues: readonly ValidationIssue[]) => SideEffect;
@@ -224,14 +224,15 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     return annotated;
   }
 
-  async function review(artifact: Pwrp71ReportArtifact, mode: "initial" | "review_after_repair"): Promise<StageResult<Pwrp71StructuralReviewReceipt>> {
+  async function review(artifact: Pwrp71ReportArtifact, mode: "initial" | "review_after_repair", comparison?: JsonObject): Promise<StageResult<Pwrp71StructuralReviewReceipt>> {
     const annotation = object(artifact.source_annotation)!;
     const result = await stage({
       stage: "source_review", data: {
         manuscript: artifact.draft.manuscript, source: canonicalSource, ...layerInput, anchors: annotation.anchors,
         annotation: providerAnnotation(object(annotation.graph)!),
+        ...(comparison ? { comparison } : {}),
       }, mode,
-      validate: ({ raw }) => validateSourceReview({ value: prepareSourceReview(raw, artifact, packet, source), artifact, packet, source, acceptedLayers }),
+      validate: ({ raw }) => validateSourceReview({ value: prepareSourceReview(raw, artifact, packet, source), artifact, packet, source, acceptedLayers, expectedComparison: Boolean(comparison) }),
       preserve: (previous, corrected) => sourceReviewCorrectionIssues(previous.raw, corrected.raw),
     });
     if (result.ok) await options.onReview?.(structuredClone(result.value), result.attemptId);
@@ -277,7 +278,30 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     const mode = repairs === 0 ? "initial" : "review_after_repair";
     const judged = await review(annotated.value, mode);
     if (!judged.ok) return judged;
-    if (judged.value.verdict === "accept") return { ok: true, artifact: annotated.value, receipt: judged.value };
+    if (judged.value.verdict === "accept") {
+      const original = { ok: true, artifact: annotated.value, receipt: judged.value } as const;
+      const corrections = (judged.value.review.issues as JsonObject[]).filter(row => row.disposition === "correction");
+      if (repairs === semanticRevisionLimit || corrections.length === 0) return original;
+
+      // One alternative within the existing budget. A failed local validation can
+      // discard the alternative, but cannot hide source, privacy or provider errors.
+      const discard = (failed: Failure) => failed.code.endsWith("_validation_failed") && !terminalValidationIssues(failed.issues)
+        ? original : failed;
+      await options.onRepair?.(judged.attemptId, "manuscript", corrections.length, "accepted_correction");
+      const repair = sourceRepairBrief(judged.value.review, annotated.value, canonicalSource);
+      const revised = await write({ previous_manuscript: manuscript.value, repair }, "semantic_repair");
+      if (!revised.ok) return discard(revised);
+      if (revised.value === manuscript.value) return original;
+      const candidate = await annotate(revised, {}, "initial");
+      if (!candidate.ok) return discard(candidate);
+      const compared = await review(candidate.value, "review_after_repair", {
+        original_manuscript: manuscript.value, problems: repair.problems,
+      });
+      if (!compared.ok) return discard(compared);
+      if (compared.value.verdict === "invalid_input") return failure("source_invalid", "The reviewer found an invalid source.", reviewerProblems(compared.value));
+      if (compared.value.verdict !== "accept" || compared.value.review.preferred_version !== "revision") return original;
+      return { ok: true, artifact: candidate.value, receipt: compared.value };
+    }
     const problems = reviewerProblems(judged.value);
     if (judged.value.verdict === "invalid_input") return failure("source_invalid", "The reviewer found an invalid source.", problems);
     if (repairs === semanticRevisionLimit) return failure("semantic_repair_limit", `The fresh source review still requests changes after ${semanticRevisionLimit} semantic repair${semanticRevisionLimit === 1 ? "" : "s"}.`, problems);

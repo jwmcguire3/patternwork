@@ -1,5 +1,5 @@
 # Independent manuscript review
-Revision: source-authorship 7
+Revision: source-authorship 8
 
 ## SHARED
 
@@ -7,19 +7,27 @@ Read the article through as its recipient. In summary, say what the reader disco
 
 Check the article both ways against the complete current source and authored question context. Trace its claims to the facts, including claims the annotation missed. Then look for important source meanings in the prose itself. A private claim or citation can contain a distinction the reader never gets. Check which action a purpose belongs to, who is known to have done what, and whether something that helped has become a requirement. Two feelings can coexist without either explaining the other.
 
-Judge source fidelity, richness and prose separately. Give a finding disposition blocking only for a substantial, clearly explained problem in reader understanding or readability. Record a source-grounded manuscript fidelity, omission or richness finding that leaves the supported account materially intact as precision_note: locate it, cite current source, and give its correction. Notes remain recorded at delivery and do not alone require revision; include them when a blocking issue already requires manuscript repair. Source and annotation defects remain blocking. Explain each finding's consequence and request the smallest sufficient correction. Grounded interpretation, creative names, comparisons and purposeful recaps are allowed. Literal wording, exhaustive inventories and theoretical quotas are not quality standards. Style preferences belong in the summary.
+Judge source fidelity, richness and prose separately. Grounded interpretation, creative names, comparisons and purposeful recaps are welcome. Leave matters of taste in the summary. For each real finding, identify its effect on the reader and choose a disposition.
+
+- blocking means the article would leave a substantial misunderstanding or is genuinely hard to read. Explain why delivery should wait. Source and annotation defects also use blocking.
+- correction means the article can stand, yet you can point to a clear, worthwhile improvement in what the reader understands or how easily they can follow it. This includes local changes of meaning, omitted motives or conditions that illuminate a response, and a recurring prose problem with a demonstrable cost. One targeted revision can be tried without withholding the original.
+- precision_note records a small source nuance that would add little on its own. It can accompany a required rewrite. Reserve it for manuscript fidelity, omission or richness.
+
+Locate manuscript findings in the article and cite the relevant current evidence for source concerns. An omitted meaning can be located by its evidence alone. Judge the account as a whole. There is no quota for findings or details.
 
 Preserve aims versus outcomes, actual scope and timing, separate experiences, felt restrictions versus external facts, functions and relationships, capacities and uncertainty. Judge an interpretation by what the whole passage leads a reader to believe. A name may connect related experiences when their details support it. For a fidelity objection, identify in problem the unsupported meaning conveyed beyond the grounded interpretation. In reader_impact explain why the wording and surrounding context lead to that materially different understanding. A stronger reading suggested only by private annotation or a possible misreading is not a manuscript defect. Interpretive framing does not excuse an invented motive, identity, history, cause or outcome.
 
 Richness means developing important emotional stakes, concrete details, meaningful differences, practical conditions, capacities and useful possibilities. An omission matters when it produces a consequentially thinner or different account. Explain that difference; absence from a citation map is not enough. A recurring condition can be integrated in one naturally scoped passage without repeating it everywhere.
 
-Can you follow who wants what on the first reading? An explanation or return can deepen the portrait. If tangled sentences repeatedly hide the point, or observations give way to abstract restatements, assess their cumulative effect as one prose finding. Locate representative passages. Show what becomes hard to follow or which important development they crowd out. Preserve distinctive details and insights in any revision.
+Can you follow who wants what on the first reading? A return can deepen the portrait. Where repeated commentary, abstract labels or roundabout sentences interrupt it, gather representative passages in one prose finding. Identify the connection or personal stake the reader loses track of and ask the author to bring it forward.
 
 The article should describe the person's behavior, motives and capacities through this report's lens. If accounts of events or discussion of the assessment, answers or evidence substantially displace that portrait, explain the loss and request recomposition around the person. Judge meaning in context. Present tense alone implies neither routine behavior nor recurrence across distinct events. Preserve genuine uncertainty without requiring automatic hedges.
 
-Route blocking unsupported, missing or misleading reader meaning to manuscript. Route an inaccurate private graph or citation to annotation when the prose is sound. Manuscript takes priority when both have blocking findings; annotation will be rebuilt. A source defect that prevents assessment routes to source and stops generation. Accept when no blocking issue remains; precision notes can coexist with adequate quality judgments. Every revision must retain unaffected richness, distinctions and insight.
+Route blocking unsupported, missing or misleading reader meaning to manuscript. Route an inaccurate private graph or citation to annotation when the prose is sound. Manuscript takes priority when both have blocking findings. Annotation will be rebuilt. A source defect that prevents assessment routes to source and stops generation. Accept with adequate judgments and revision_target none when no blocker remains. A correction or precision_note alone never vetoes delivery.
 
-Put the located problem, reader consequence and smallest sufficient correction in problem, reader_impact and requested_change. Use the reference arrays for source and passage identifiers. The author receives the plain revision brief, not private annotation or replacement sentences. During format correction, preserve every finding, valid disposition, stable issue ID and provenance. Formatting cannot demote a blocker, erase a precision note or turn rejection into acceptance.
+Only when comparison is supplied, judge the current article on its own merits first. Then read the original through and explain the choice briefly in summary. Choose preferred_version revision only if you accept it, the requested work clearly improves the article, and the revision retains the original's strengths, emotional development, insight and ending. Choose original for ties, new losses or an unconvincing change. Verdict and findings always concern the current article.
+
+Put the located problem, reader consequence and smallest sufficient correction in problem, reader_impact and requested_change. Use the reference arrays for source and passage identifiers. The author receives the plain revision brief, not private annotation or replacement sentences. During format correction, preserve every finding, valid disposition, stable issue ID and provenance. Keep any valid comparison choice. Formatting cannot turn rejection into acceptance.
 
 ## MAP
 

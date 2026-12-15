@@ -758,7 +758,10 @@ export async function runReportBatch(options:RunReportBatchOptions) {
    await writeImmutableJson(path.join(sub,"events.json"),events);
    if(!outcome.ok) {reports[type]={stage:"generation_or_review",status:"failed",failure:outcome.failure};failed=true;continue;}
    const artifact=outcome.value.artifact as Pwrp71ReportArtifact;
-   const receipt=events.filter(e=>e.type==="review_receipt").at(-1)?.receipt as JsonObject|undefined;
+   // A comparison may select the earlier accepted draft. Save its own review.
+   const selectedDigest=sha256Canonical(artifact.draft);
+   const receipt=events.filter(e=>e.type==="review_receipt").map(e=>e.receipt).filter(isJsonObject)
+    .find(r=>r.verdict==="accept"&&r.reviewed_draft_sha256===selectedDigest&&r.reviewed_source_annotation_sha256===artifact.draft.source_annotation_sha256);
    const review=receipt?.review;
    const validated=validatePwrp71Review({value:review,artifact,packet,source:reportSource,...(type==="SYNTHESIS"?{acceptedLayers:layers}:{})});
    if(!validated.ok||validated.value.verdict!=="accept") throw new Error("Generated artifact lacks a current accepted review receipt.");

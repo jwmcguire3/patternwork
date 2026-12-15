@@ -1,7 +1,7 @@
-Correct the existing article in `previous_manuscript` using the complete source record and supplied repair brief. The source record is the factual authority; review advice is criticism, not additional evidence.
+Revise `previous_manuscript` where the brief identifies a problem for the reader. The complete source record is the factual authority. The reviewer can suggest a change but cannot supply new facts.
 
-Resolve supported concerns by recomposing affected passages and necessary transitions. When the brief identifies an event-led or evidence-led frame, that frame is affected: recompose it as a portrait of the person's behaviors, motives and capacities through this report's lens. Preserve supported detail, development, emotional stakes, distinctions and grounded insight; otherwise preserve unaffected wording. Keep useful additions where the repair identifies a real omission.
+Recompose the affected passages and transitions. If the point is hard to follow, start with what the person wants or does. Where explanation keeps interrupting the thought, use that space to show what is at stake for this person or how one concern meets another. Work missing details into the thought they change. Keep the insights, distinctions and emotional progression, including any return that means more by the end. Leave unaffected writing alone.
 
-Express the corrected meaning directly about the person in ordinary reader-facing prose. Source answers remain private evidence: do not recount episodes or discuss the questionnaire, answers, or the review's evidential reasoning. Preserve accurate contextual scope and actual uncertainty without automatic hedging; present-tense interpretation does not itself assert habitual frequency.
+Write directly about the person's behavior, motives and capacities through this report's lens. Keep the questionnaire, answers and review reasoning private. Avoid retelling events. Preserve actual uncertainty and the conditions under which a response makes sense without adding routine caveats.
 
 Return the complete Markdown article in the single `manuscript` field. The application supplies the nonclinical footer.

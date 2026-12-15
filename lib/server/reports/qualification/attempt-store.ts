@@ -78,7 +78,7 @@ export interface QualificationAttemptRecord {
   readonly presentationDiagnostics?: readonly Record<string, unknown>[];
   readonly boundaryAdmissions?: readonly Record<string, unknown>[];
   readonly presentationReceipt?: { readonly presentationSha256:string; readonly formulationSha256:string; readonly writerViewSha256:string; readonly inputSha256:string; readonly presentationRulesSha256:string };
-  readonly repairDecisions?: readonly { readonly reason: "draft_validation" | "review_revise"; readonly issueCount: number }[];
+  readonly repairDecisions?: readonly { readonly reason: "draft_validation" | "review_revise" | "accepted_correction"; readonly issueCount: number }[];
 }
 
 interface AttemptFile {

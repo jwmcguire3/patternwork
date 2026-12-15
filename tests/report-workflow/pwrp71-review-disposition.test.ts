@@ -54,6 +54,18 @@ test("nonblocking source findings retain owner, evidence, passage and verdict re
     assert.ok(validate({...note,category,owner}).issues.some(issue=>issue.code==="review_precision_scope"));
   }
   assert.ok(validate({...note,disposition:"blocking"}).issues.some(issue=>issue.code==="review_route"),"a blocking finding cannot accompany acceptance");
+  const correction={...note,disposition:"correction"};
+  assert.equal(validate(correction).ok,true);
+  assert.equal(validate({...correction,category:"prose",evidence_ids:[]}).ok,true,"prose can be judged directly from current passages");
+  assert.ok(validate({...correction,anchor_ids:[]}).issues.some(issue=>issue.code==="review_passage_required"));
+  assert.ok(validate({...correction,evidence_ids:[]}).issues.some(issue=>issue.code==="review_precision_evidence"));
+  assert.ok(validate({...correction,category:"annotation",owner:"annotation"}).issues.some(issue=>issue.code==="review_correction_scope"));
+  const comparative=prepareSourceReview({...sourceAcceptance,preferred_version:"revision"},artifact,value.packet,value.reportSource);
+  const input={artifact,packet:value.packet,source:value.reportSource,value:comparative};
+  assert.equal(validateSourceReview({...input,expectedComparison:false}).ok,false);
+  assert.equal(validateSourceReview({...input,expectedComparison:true}).ok,true);
+  assert.equal(validateSourceReview(input).ok,true,"a saved comparison can be verified against its own artifact");
+  assert.equal(validateSourceReview({...input,expectedComparison:true,value:prepareSourceReview(sourceAcceptance,artifact,value.packet,value.reportSource)}).ok,false);
   const {disposition:_oldContract,...withoutDisposition}=note;
   assert.ok(validate(withoutDisposition).issues.some(issue=>issue.code==="review_schema"),"old findings cannot silently acquire nonblocking authority");
 });
@@ -69,6 +81,10 @@ test("format correction preserves notes and cannot demote a blocker",()=>{
   const demoted=sourceReviewCorrectionIssues(blocking,noteReview);
   assert.ok(demoted.some(issue=>issue.path==="$.issues.disposition"));
   assert.ok(demoted.some(issue=>issue.code==="review_correction_cannot_accept"));
+  const comparison={...noteReview,issues:[{...note,disposition:"correction"}],preferred_version:"original"};
+  assert.deepEqual(sourceReviewCorrectionIssues(comparison,comparison),[]);
+  assert.ok(sourceReviewCorrectionIssues(comparison,{...comparison,issues:[note]}).some(issue=>issue.path==="$.issues.disposition"));
+  assert.ok(sourceReviewCorrectionIssues(comparison,{...comparison,preferred_version:"revision"}).some(issue=>issue.code==="review_preference_changed"));
   assert.ok(sourceReviewCorrectionIssues({...noteReview,quality_assessment:{...sourceAcceptance.quality_assessment as JsonObject,prose:"revise"}},noteReview)
     .some(issue=>issue.path==="$.quality_assessment.prose"));
 });

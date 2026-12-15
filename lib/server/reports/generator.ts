@@ -155,7 +155,7 @@ export type Pwrp71GenerationEvent =
   | { readonly type: "draft_validation"; readonly attemptId: string; readonly reportType: ReportType; readonly ok: boolean; readonly issues: readonly ValidationIssue[]; readonly draftSha256?: string }
   | { readonly type: "review_receipt"; readonly attemptId: string; readonly reportType: ReportType; readonly receipt: JsonObject; readonly verdict: "accept" | "revise" | "invalid_input" }
   | { readonly type: "review_validation"; readonly attemptId: string; readonly reportType: ReportType; readonly ok: false; readonly issues: readonly ValidationIssue[] }
-  | { readonly type: "repair_decision"; readonly triggerAttemptId: string; readonly reportType: ReportType; readonly reason: "draft_validation" | "review_revise"; readonly issueCount: number };
+  | { readonly type: "repair_decision"; readonly triggerAttemptId: string; readonly reportType: ReportType; readonly reason: "draft_validation" | "review_revise" | "accepted_correction"; readonly issueCount: number };
 
 function invalidJsonIssue(result: Extract<OpenRouterGenerationResult, { ok: false }>): ValidationIssue {
   return { code: result.kind, path: "$", message: result.message };
@@ -329,7 +329,7 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
             : mode === 'initial' ? 'initial' : 'repair';
           const schema = stage === 'manuscript' ? SOURCE_MANUSCRIPT_SCHEMA
             : stage === 'annotation' ? sourceAnnotationAuthoringSchema(pwrp71.source.schemas.reportFormulation as JsonObject, pwrp71.packet, options.reportType, data.anchors as any, acceptedLayers)
-            : sourceReviewAuthoringSchema(options.reportType);
+            : sourceReviewAuthoringSchema(options.reportType, Boolean(data.comparison));
           const response = await call(config.pinnedTier, phase, {
             system: sourceStagePrompt(pwrp71.source, options.reportType,
               stage === 'manuscript' && 'repair' in data ? 'manuscript_repair' : stage), schema,
@@ -347,8 +347,8 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
         onReview: async (receipt, attemptId) => {
           await options.onPwrp71Event?.({type: 'review_receipt', attemptId, reportType: options.reportType, receipt: receipt as unknown as JsonObject, verdict: receipt.verdict});
         },
-        onRepair: async (triggerAttemptId, _target, issueCount) => {
-          await options.onPwrp71Event?.({type: 'repair_decision', triggerAttemptId, reportType: options.reportType, reason: 'review_revise', issueCount});
+        onRepair: async (triggerAttemptId, _target, issueCount, reason) => {
+          await options.onPwrp71Event?.({type: 'repair_decision', triggerAttemptId, reportType: options.reportType, reason: reason ?? 'review_revise', issueCount});
         },
         onPrecisionCorrectionStart: async correction => {
           await options.onPwrp71PrecisionCorrectionEvent?.({ type: 'source_precision_correction_started', reportType: options.reportType, correction });

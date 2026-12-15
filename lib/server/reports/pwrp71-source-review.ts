@@ -8,7 +8,7 @@ import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 import { acceptedLayerBindings, SOURCE_LAYER_TYPES } from "./pwrp71-source-layers.ts";
 
-export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-4";
+export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-5";
 
 const DIMENSIONS = ["source_fidelity", "richness", "prose"] as const;
 const REVIEW_BINDINGS = ["review_contract", "report_release", "reviewed_draft_sha256", "reviewed_manuscript_sha256", "reviewed_source_annotation_sha256", "reviewed_evidence_sha256", "accepted_layers_sha256"] as const;
@@ -19,7 +19,7 @@ type IssueCategory = "source_invalid" | "fidelity" | "omission" | "richness" | "
 
 interface SourceReviewIssue extends JsonObject {
   readonly id: string;
-  readonly disposition: "blocking" | "precision_note";
+  readonly disposition: "blocking" | "correction" | "precision_note";
   readonly category: IssueCategory;
   readonly owner: IssueOwner;
   readonly anchor_ids: string[];
@@ -45,7 +45,7 @@ const string = { type: "string" };
 const references = { type: "array", items: string };
 const status = { type: "string", enum: ["adequate", "revise"] };
 
-export function sourceReviewAuthoringSchema(reportType: ReportType): JsonObject {
+export function sourceReviewAuthoringSchema(reportType: ReportType, comparison = false): JsonObject {
   // In constrained generation, describe the reader's experience and the
   // evidence for each finding before committing to its disposition or route.
   return strictObject({
@@ -64,24 +64,26 @@ export function sourceReviewAuthoringSchema(reportType: ReportType): JsonObject 
           report_type: { type: "string", enum: [...SOURCE_LAYER_TYPES] }, claim_ids: references,
         }) } } : {}),
         requested_change: string,
-        disposition: { type: "string", enum: ["blocking", "precision_note"] },
+        disposition: { type: "string", enum: ["blocking", "correction", "precision_note"] },
       }),
     },
     quality_assessment: strictObject(Object.fromEntries(DIMENSIONS.map(dimension => [dimension, status]))),
     revision_target: { type: "string", enum: ["none", "source", "manuscript", "annotation"] },
     verdict: { type: "string", enum: ["accept", "revise", "invalid_input"] },
+    ...(comparison ? { preferred_version: { type: "string", enum: ["original", "revision"] } } : {}),
   });
 }
 
-const reviewSchemas = new Map<ReportType, ReturnType<Ajv2020["compile"]>>();
-function currentReviewSchema(reportType: ReportType) {
-  if (!reviewSchemas.has(reportType)) {
-    const schema = sourceReviewAuthoringSchema(reportType);
-    reviewSchemas.set(reportType, new Ajv2020({ allErrors: true, strict: false }).compile<SourceReview>(strictObject({
+const reviewSchemas = new Map<string, ReturnType<Ajv2020["compile"]>>();
+function currentReviewSchema(reportType: ReportType, comparison: boolean) {
+  const key = `${reportType}:${comparison}`;
+  if (!reviewSchemas.has(key)) {
+    const schema = sourceReviewAuthoringSchema(reportType, comparison);
+    reviewSchemas.set(key, new Ajv2020({ allErrors: true, strict: false }).compile<SourceReview>(strictObject({
       ...schema.properties as JsonObject, ...Object.fromEntries(REVIEW_BINDINGS.map(field => [field, string])),
     })));
   }
-  return reviewSchemas.get(reportType)!;
+  return reviewSchemas.get(key)!;
 }
 
 function object(value: unknown): JsonObject | undefined {
@@ -156,7 +158,7 @@ function referenceIssues(review: SourceReview, artifact: Pwrp71ReportArtifact, p
     if (row.category === "omission" && row.evidence_ids.length === 0) {
       issues.push(issue("review_omission_evidence", `${path}.evidence_ids`, "Ground a consequential omission in the neglected answers."));
     }
-    if (row.disposition === "precision_note" && row.evidence_ids.length === 0) {
+    if ((row.disposition === "precision_note" || (row.disposition === "correction" && row.category !== "prose")) && row.evidence_ids.length === 0) {
       issues.push(issue("review_precision_evidence", `${path}.evidence_ids`, "Ground the nonblocking manuscript finding in the current source."));
     }
     if (row.owner === "manuscript" && row.category !== "omission" && row.anchor_ids.length === 0) {
@@ -185,6 +187,9 @@ function verdictIssues(review: SourceReview): ValidationIssue[] {
     if (row.disposition === "precision_note" && (!["fidelity", "omission", "richness"].includes(row.category) || row.owner !== "manuscript")) {
       issues.push(issue("review_precision_scope", `$.issues[${index}].disposition`, "Only a manuscript fidelity, omission or richness finding can be a nonblocking precision note."));
     }
+    if (row.disposition === "correction" && row.owner !== "manuscript") {
+      issues.push(issue("review_correction_scope", `$.issues[${index}].disposition`, "Only a manuscript finding can request an optional correction."));
+    }
     const expectedOwner = row.category === "source_invalid" ? "source" : row.category === "annotation" ? "annotation" : "manuscript";
     if (row.owner !== expectedOwner) issues.push(issue("review_owner", `$.issues[${index}].owner`, "Assign the issue to the stage that can resolve it."));
   }
@@ -197,6 +202,8 @@ export function validateSourceReview(input: {
   readonly packet: JsonObject;
   readonly source: Pwrp71SourcePackage;
   readonly acceptedLayers?: Readonly<Record<string, JsonObject>>;
+  /** Required for live requests. Stored reviews carry the comparison choice when applicable. */
+  readonly expectedComparison?: boolean;
 }): ValidationResult<Pwrp71StructuralReviewReceipt> {
   try { assertProviderPayloadPrivacy(input.value); }
   catch { return { ok: false, issues: [issue("respondent_privacy", "$.review", "Review contains prohibited respondent classification, name or identity fields.")] }; }
@@ -205,7 +212,8 @@ export function validateSourceReview(input: {
   const acceptedLayers = input.acceptedLayers ?? {};
   const current = validateCurrentPwrp71Artifact({ value: artifact, reportType: artifact.report_type, snapshotId: String(packet.snapshot_id ?? ""), packet, source, acceptedLayers });
   if (!current.ok) return current;
-  const reviewSchema = currentReviewSchema(artifact.report_type);
+  const comparison = input.expectedComparison ?? Object.hasOwn(object(input.value) ?? {}, "preferred_version");
+  const reviewSchema = currentReviewSchema(artifact.report_type, comparison);
   if (!reviewSchema(input.value)) {
     return { ok: false, issues: (reviewSchema.errors ?? []).map(error => issue("review_schema", error.instancePath || "$", error.message ?? "Review schema validation failed.")) };
   }
@@ -249,7 +257,7 @@ export function sourceReviewCorrectionIssues(previous: JsonObject, next: JsonObj
     const preserves = (row: JsonObject) => fields.every(field => !nonempty(prior[field]) || row[field] === prior[field]);
     const match = nonempty(prior.id) ? byId.get(prior.id) : nextIssues.find(preserves);
     if (!match || !preserves(match)) issues.push(lostCriticism("$.issues"));
-    if (["blocking", "precision_note"].includes(String(prior.disposition)) && match?.disposition !== prior.disposition) {
+    if (["blocking", "correction", "precision_note"].includes(String(prior.disposition)) && match?.disposition !== prior.disposition) {
       issues.push(lostCriticism("$.issues.disposition"));
     }
     const correctedLayers = new Set(rows(match?.layer_references).map(ref => ref.report_type));
@@ -262,9 +270,12 @@ export function sourceReviewCorrectionIssues(previous: JsonObject, next: JsonObj
       issues.push(lostCriticism(`$.quality_assessment.${dimension}`));
     }
   }
+  if (["original", "revision"].includes(String(previous.preferred_version)) && previous.preferred_version !== next.preferred_version) {
+    issues.push(issue("review_preference_changed", "$.preferred_version", "Preserve the comparison decision during format correction."));
+  }
   const lacksAcceptance = previous.verdict !== "accept"
     || previous.revision_target === "source" || previous.revision_target === "manuscript" || previous.revision_target === "annotation"
-    || priorIssues.some(row => row.disposition !== "precision_note") || Object.values(priorQuality ?? {}).includes("revise");
+    || priorIssues.some(row => row.disposition !== "precision_note" && row.disposition !== "correction") || Object.values(priorQuality ?? {}).includes("revise");
   if (lacksAcceptance && next.verdict === "accept") {
     issues.push(issue("review_correction_cannot_accept", "$.verdict", "Formatting changes cannot create acceptance without an existing acceptance judgment free of blocking findings."));
   }
@@ -278,7 +289,11 @@ export function sourceRepairBrief(review: JsonObject, artifact: Pwrp71ReportArti
   const answers = new Map(rows(context?.observations).map(answer => [answer.evidence_id, answer]));
   const observations = new Map(rows(canonicalSource.observations).map(observation => [observation.id, observation]));
   const occurrences = new Map(rows(canonicalSource.episodes).map(episode => [episode.id, episode]));
-  return { problems: rows(review.issues).filter(row => row.owner === "manuscript").map(row => ({
+  const findings = rows(review.issues).filter(row => row.owner === "manuscript");
+  const corrections = findings.filter(row => row.disposition === "correction");
+  // Explicit historical precision diagnostics and required repairs keep their full briefs.
+  const selected = review.verdict === "accept" && corrections.length ? corrections : findings;
+  return { problems: selected.map(row => ({
     passages: strings(row.anchor_ids).flatMap(id => {
       const passage = anchors.get(id);
       return typeof passage === "string" ? [passage] : [];
