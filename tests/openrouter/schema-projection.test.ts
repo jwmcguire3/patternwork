@@ -109,7 +109,8 @@ test("all current PWRP 7.1 provider stage schemas project to OpenAI strict-compa
   const source = await loadPwrp71SourcePackage();
   const packet: JsonObject = { observations: [{id:"obs-1"}], episodes: [{id:"occurrence-1"}], referent_scopes: [] };
   const acceptedLayers = Object.fromEntries(["IFS", "PV", "ATT"].map(type => [type, {
-    claims: [{id: "claim-1"}], name_registry: [{name_id: "N01"}],
+    claims: [{id: "claim-1"}], name_registry: [{name_id: "N01", name: type + ' "Pause"', author_generated: true,
+      entity_kind: type === "IFS" ? "ifs_part" : "descriptive_pattern", role: type === "IFS" ? "protective_part" : "descriptive_pattern"}],
   }]));
   const anchors = [{anchor_id:"paragraph-1",kind:"paragraph" as const,section_id:"section-1",text:"A response."}];
   for (const reportType of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as ReportType[]) {
@@ -123,23 +124,25 @@ test("all current PWRP 7.1 provider stage schemas project to OpenAI strict-compa
       assertOpenAiStrictSchema(wire, `$.${reportType}.${stage}`);
       assert.ok(stage === "manuscript" || countEnumAndConstNodes(wire) > 0, "reference and judgment enums survive projection");
       if (reportType === "SYNTHESIS" && stage === "annotation") {
-        const nameIds = (schema: JsonObject): JsonObject => {
+        const nameItem = (schema: JsonObject): JsonObject => {
           const registry = (schema.properties as JsonObject).name_registry as JsonObject;
-          return ((registry.items as JsonObject).properties as JsonObject).name_id as JsonObject;
+          return registry.items as JsonObject;
         };
-        const localNames = nameIds(local as JsonObject), wireNames = nameIds(wire);
         const ajv = new Ajv2020({ allErrors: true, strict: false });
-        const validateLocal = ajv.compile(localNames), validateWire = ajv.compile(wireNames);
-        for (const id of ["IFS", "PV", "ATT"].map(type => JSON.stringify([type, "N01"]))) {
-          assert.equal(validateLocal(id), true);
-          assert.equal(validateWire(id), true, "retain exact inherited identity " + id);
+        for (const shape of [local, wire]) {
+          const check = ajv.compile(nameItem(shape));
+          for (const [layer, draft] of Object.entries(acceptedLayers)) {
+            const row = { ...draft.name_registry[0], name_id: JSON.stringify([layer, "N01"]), supporting_claim_ids: ["C1"] };
+            assert.equal(check(row), true, "retain exact inherited identity " + layer);
+            assert.equal(check({ ...row, name: "Pause" }), false, "a quoted label must match exactly");
+            for (const id of [JSON.stringify(["IFS", "unknown"]), '["IFS","N01"]\n', '["IFS","N01"]\r\n',
+              '["IFS","N01"]\u2028', '[\\"IFS\\",\\"N01\\"]', '["IFS","N01"]suffix']) {
+              assert.equal(check({ ...row, name_id: id }), false, "reject altered inherited ID " + JSON.stringify(id));
+            }
+          }
+          assert.equal(check({ ...acceptedLayers.ATT.name_registry[0], name: "A new title", name_id: "local-name",
+            supporting_claim_ids: ["C1"] }), true, "new unqualified descriptive labels remain possible");
         }
-        for (const id of [JSON.stringify(["IFS", "unknown"]), '["IFS","N01"]\n', '["IFS","N01"]\r\n',
-          '["IFS","N01"]\u2028', '[\\"IFS\\",\\"N01\\"]', '["IFS","N01"]suffix']) {
-          assert.equal(validateLocal(id), false);
-          assert.equal(validateWire(id), false, "reject unknown or altered inherited identity " + JSON.stringify(id));
-        }
-        assert.equal(validateWire("local-name"), true, "new unqualified descriptive labels remain possible");
       }
     }
     assert.equal((stages.source_review.properties as JsonObject).reviewed_draft_sha256, undefined, "runtime review hashes are bound after authoring");

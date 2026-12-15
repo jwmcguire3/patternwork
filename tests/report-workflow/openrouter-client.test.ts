@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { OpenRouterClient } from "../../lib/server/openrouter/client.ts";
 import { OpenRouterTransportError, type OpenRouterGenerationRequest } from "../../lib/server/openrouter/types.ts";
-import { mergeProviderPrivacyIdentityContexts } from "../../lib/server/openrouter/privacy-boundary.ts";
+import { assertProviderRequestPrivacy, mergeProviderPrivacyIdentityContexts } from "../../lib/server/openrouter/privacy-boundary.ts";
 import { buildOpenRouterWirePayload } from "../../lib/server/openrouter/wire.ts";
 import { REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT } from "../../lib/server/openrouter/privacy-boundary.ts";
 import { GPT6_LUNA_QUALIFICATION_PROVIDER_POLICY } from "../../lib/server/openrouter/qualification-budget.ts";
@@ -203,6 +203,41 @@ test("OpenRouter privacy boundary permits schema-validated author labels and opa
   const result = await client.generate({ ...request, prompt });
   assert.equal(result.ok, true);
   assert.equal(dispatches, 1);
+});
+
+test("request privacy permits generated names only in the top-level registry schema", () => {
+  const identityContext = { identityInventoryReviewed: true as const, respondentNames: ["Mara Jones"] };
+  const branch = (name = { type: "string", const: "Protector" }, generated: OpenRouterGenerationRequest["schema"] = { const: true }) => ({
+    type: "object",
+    properties: { author_generated: generated, entity_kind: { const: "ifs_part" }, name },
+  });
+  const registry = (items: OpenRouterGenerationRequest["schema"]) => ({ type: "array", items });
+  const schemaWithRegistry = (nameRegistry: OpenRouterGenerationRequest["schema"]) => ({
+    type: "object", properties: { name_registry: nameRegistry },
+  });
+  const schema = schemaWithRegistry(registry({ anyOf: [branch(), branch({ type: "string", const: "Observer" })] }));
+  const prompt = JSON.stringify({ draft: { name_registry: [
+    { author_generated: true, entity_kind: "ifs_part", name: "Protector" },
+  ] } });
+  const check = (overrides: Partial<OpenRouterGenerationRequest>) =>
+    assertProviderRequestPrivacy({ ...request, schema, prompt, ...overrides }, { identityContext });
+
+  assert.doesNotThrow(() => check({}));
+  assert.doesNotThrow(() => check({ schema: schemaWithRegistry(registry(branch())) }));
+
+  const rejected: Array<{ label: string; overrides: Partial<OpenRouterGenerationRequest> }> = [
+    { label: "identity in name const", overrides: { schema: schemaWithRegistry(registry({ anyOf: [branch({ type: "string", const: "Mara Jones" })] })) } },
+    { label: "identity in prompt", overrides: { prompt: JSON.stringify({ draft: { name_registry: [{ author_generated: true, entity_kind: "ifs_part", name: "Mara Jones" }] } }) } },
+    { label: "unrelated object name", overrides: { schema: { ...schema, properties: { ...schema.properties, other: branch() } } } },
+    { label: "unrelated branch name", overrides: { schema: { ...schema, anyOf: [branch()] } } },
+    { label: "nested fake registry", overrides: { schema: { type: "object", properties: { wrapper: schema } } } },
+    { label: "nested flat registry", overrides: { schema: { type: "object", properties: { wrapper: schemaWithRegistry(registry(branch())) } } } },
+    { label: "branch without generated marker", overrides: { schema: schemaWithRegistry(registry({ anyOf: [{ type: "object", properties: { name: { type: "string" } } }] })) } },
+    { label: "mixed branches with an unmarked name", overrides: { schema: schemaWithRegistry(registry({ anyOf: [branch(), { type: "object", properties: { name: { type: "string" } } }] })) } },
+    { label: "branch with false generated marker", overrides: { schema: schemaWithRegistry(registry({ anyOf: [branch(undefined, { const: false })] })) } },
+    { label: "other identity field in registry", overrides: { schema: schemaWithRegistry(registry({ anyOf: [{ ...branch(), properties: { ...branch().properties, account_id: { type: "string" } } }] })) } },
+  ];
+  for (const { label, overrides } of rejected) assert.throws(() => check(overrides), /local privacy boundary/u, label);
 });
 
 test("OpenRouter privacy boundary catches account identifiers in prose and rejects invalid opaque IDs", async () => {

@@ -149,23 +149,26 @@ function scanStringValues(value: unknown, path: string, identityContext?: Provid
 }
 
 function assertSafeProviderSchemaFieldNames(schema: unknown): void {
-  const visit = (value: unknown, path: string): void => {
+  const visit = (value: unknown, path: (string | number)[]): void => {
     if (Array.isArray(value)) {
-      value.forEach((item, index) => visit(item, `${path}[${index}]`));
+      value.forEach((item, index) => visit(item, [...path, index]));
       return;
     }
     if (!value || typeof value !== "object") return;
+    const registry = path[0] === "properties" && path[1] === "name_registry" && path[2] === "items";
+    const branch = path.length === 6 && path[3] === "anyOf" && typeof path[4] === "number"
+      && (value as { author_generated?: { const?: unknown } }).author_generated?.const === true;
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      if (path.endsWith(".properties")) {
-        const generatedEntityName = key === "name" && path.endsWith(".properties.name_registry.items.properties");
+      if (path.at(-1) === "properties") {
+        const generatedEntityName = key === "name" && registry && (path.length === 4 || branch);
         if (isRespondentNameFieldKey(key) && !generatedEntityName) {
           throw new ProviderRequestPrivacyError();
         }
       }
-      visit(child, `${path}.${key}`);
+      visit(child, [...path, key]);
     }
   };
-  visit(schema, "$.schema");
+  visit(schema, []);
 }
 
 /** Check structured model input before it is serialized into a prompt. */

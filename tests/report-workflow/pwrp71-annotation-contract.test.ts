@@ -137,18 +137,25 @@ test("distinct local IDs cannot claim the same label through apostrophe typograp
   assert.deepEqual(authored, saved);
 });
 
-test("only MAP/PV/ATT add the label recipe; shared enum changes still bind every report independently", async () => {
+test("each label recipe is scoped to its lens and shared enum changes bind every report independently", async () => {
   const value = await sourceFixture(); const source = value.reportSource;
   for(const reportType of ["MAP","IFS","PV","ATT","SYNTHESIS"] as ReportType[]) {
     const shared = sharedRules(source,reportType);
-    const expected = lenses.includes(reportType) ? {...shared,label_authoring_schema:"nonifs-descriptive-1"} : shared;
+    const expected = reportType === "SYNTHESIS" ? {...shared,label_authoring_schema:"synthesis-inherited-identities-1"}
+      : lenses.includes(reportType) ? {...shared,label_authoring_schema:"nonifs-descriptive-1"} : shared;
     assert.equal(annotationRulesDigest(source,reportType),digest(expected));
-    assert.equal(annotationRulesDigest(source,reportType)===digest(shared),!lenses.includes(reportType));
+    assert.equal(annotationRulesDigest(source,reportType)===digest(shared),reportType === "IFS");
   }
   for(const reportType of ["IFS","SYNTHESIS"] as const) {
     const schema = sourceAnnotationAuthoringSchema(source.schemas.reportFormulation as JsonObject,value.packet,reportType,anchors) as Row;
-    assert.deepEqual(schema.properties.name_registry.items.properties.role.enum,[...ifsRoles,"descriptive_pattern"]);
-    assert.deepEqual(schema.properties.name_registry.items.properties.entity_kind.enum,["ifs_part",...kinds]);
+    const properties = schema.properties.name_registry.items.properties;
+    if (reportType === "IFS") {
+      assert.deepEqual(properties.role.enum,[...ifsRoles,"descriptive_pattern"]);
+      assert.deepEqual(properties.entity_kind.enum,["ifs_part",...kinds]);
+    } else {
+      assert.equal(properties.role.const,"descriptive_pattern","without inherited entities only local descriptions can be authored");
+      assert.deepEqual(properties.entity_kind.enum,kinds);
+    }
     const previousEnumSource = {...source,schemas:{...source.schemas,reportFormulation:JSON.parse(JSON.stringify(source.schemas.reportFormulation).replaceAll("distinct_event_recurrence","recurrence"))}};
     assert.notEqual(annotationRulesDigest(previousEnumSource,reportType),annotationRulesDigest(source,reportType),"shared enum binding changes are separate from the scoped label recipe");
   }

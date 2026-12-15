@@ -28,13 +28,28 @@ test("Synthesis local and provider schemas expose inherited IDs and the existing
   const schema = sourceAnnotationAuthoringSchema(value.reportSource.schemas.reportFormulation as JsonObject, value.packet, "SYNTHESIS", undefined, layers);
   const checks = [schema, projectOpenRouterStrictSchemaObject(schema)]
     .map(shape => new Ajv2020({ strict: false, allErrors: true }).compile(shape));
-  const validIds = ["local-comparison", "N1", "local[comparison]", ...["IFS", "PV", "ATT"].map(layer => qualifiedLayerEntity(layer, "N1"))];
+  const validIds = ["local-comparison", "N1", "local[comparison]"];
   const invalidIds = ["", "[", qualifiedLayerEntity("SYNTHESIS", "N01"), qualifiedLayerEntity("IFS", "missing"), qualifiedLayerEntity("OTHER", "N1"), '["IFS", "N1"]'];
   for (const id of validIds) for (const check of checks) {
     assert.equal(check(descriptiveAnnotation(value, id)), true, id + ": " + JSON.stringify(check.errors));
   }
   for (const id of invalidIds) for (const check of checks) {
     assert.equal(check(descriptiveAnnotation(value, id)), false, id);
+  }
+  for (const [layer, draft] of Object.entries(layers)) {
+    const parent = (draft.name_registry as Row[])[0];
+    const id = qualifiedLayerEntity(layer, parent.name_id);
+    const inherited = { ...parent, name_id: id, supporting_claim_ids: ["C1"] };
+    const local = (descriptiveAnnotation(value).name_registry as Row[])[0];
+    const candidate = (...names: Row[]) => ({ ...descriptiveAnnotation(value), name_registry: names });
+    for (const check of checks) {
+      assert.equal(check(candidate(inherited, local)), true, JSON.stringify(check.errors));
+      assert.equal(check(candidate(inherited, { ...local, name_id: id })), false, "a local title cannot borrow an inherited ID");
+      for (const change of [{ name: "New name" }, { entity_kind: "descriptive_pattern" }, { role: "manager" }]) {
+        assert.equal(check(candidate({ ...inherited, ...change })), false, "inherited fields cannot be reassigned separately");
+      }
+      if (layer === "IFS") assert.equal(check(candidate({ ...inherited, name_id: "N1" })), false);
+    }
   }
   for (const check of checks) assert.equal(check({ ...descriptiveAnnotation(value), name_registry: [] }), true);
 

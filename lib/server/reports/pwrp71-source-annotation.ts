@@ -107,24 +107,47 @@ export function parseSourceManuscript(markdown: unknown): ValidationResult<Sourc
   return leakage.length ? { ok: false, issues: leakage } : { ok: true, issues: [], value: { title, sections, anchors } };
 }
 
-function inheritedNameIds(layers: AcceptedSourceLayers): string[] {
+function inheritedNames(layers: AcceptedSourceLayers): Row[] {
   return Object.entries(layers).flatMap(([layer, draft]) =>
-    rows(draft.name_registry).map(name => qualifiedLayerEntity(layer, name.name_id)));
+    rows(draft.name_registry).map(name => ({ ...name, name_id: qualifiedLayerEntity(layer, name.name_id) })));
+}
+
+function synthesisNameSchema(item: Row, layers: AcceptedSourceLayers): Row {
+  // A qualified ID selects one complete inherited identity. Its evidence
+  // references still belong to the new article, so the annotator supplies them.
+  const inherited = inheritedNames(layers).map(name => ({
+    ...item,
+    properties: {
+      ...item.properties,
+      name_id: { type: "string", const: name.name_id },
+      name: { type: "string", const: name.name },
+      entity_kind: { type: "string", const: name.entity_kind },
+      role: { type: "string", const: name.role },
+    },
+  }));
+  const local = {
+    ...item,
+    properties: {
+      ...item.properties,
+      name_id: { ...item.properties.name_id, pattern: "^[^\\[]" },
+    },
+  };
+  return inherited.length ? { anyOf: [local, ...inherited] } : local;
 }
 
 export function sourceAnnotationAuthoringSchema(formulationSchema: JsonObject, packet: JsonObject, reportType: ReportType, anchors?: readonly SourceManuscriptAnchor[], acceptedLayers: AcceptedSourceLayers = {}): JsonObject {
   const authoring = formulationAuthoringSchema(constrainPwrp71ReferenceSchema(formulationSchema, packet));
   const fields = Object.fromEntries(graphFields.map(field => [field, authoring.properties[field]]));
-  if (reportType === "SYNTHESIS") {
-    // Expose the existing graph identity rule before annotation is authored.
-    // New descriptive labels use local IDs; qualified IDs belong to exact inherited entities.
-    const inheritedIds = inheritedNameIds(acceptedLayers);
-    const nameId = fields.name_registry.items.properties.name_id;
-    const localId = { ...nameId, pattern: "^[^\\[]" };
-    fields.name_registry.items.properties.name_id = {
-      ...(inheritedIds.length ? { anyOf: [{ ...nameId, enum: inheritedIds }, localId] } : localId),
-      description: "Reuse an exact inherited qualified ID, or use an unqualified local ID for a new descriptive label. Local IDs must not start with [.",
+  const name = fields.name_registry.items;
+  name.properties.author_generated = { const: true };
+  if (DESCRIPTIVE_LABEL_REPORT_TYPES.includes(reportType) || reportType === "SYNTHESIS") {
+    name.properties.role = { type: "string", const: "descriptive_pattern" };
+    name.properties.entity_kind = {
+      type: "string", enum: ["state_pattern", "relational_pattern", "descriptive_pattern"],
     };
+  }
+  if (reportType === "SYNTHESIS") {
+    fields.name_registry.items = synthesisNameSchema(name, acceptedLayers);
     const reference = structuredClone(authoring.properties.layer_references);
     reference.items = { anyOf: Object.entries(acceptedLayers).filter(([, draft]) => rows(draft.claims).length).map(([layer, draft]) => ({
       type: "object", additionalProperties: false,
@@ -136,13 +159,6 @@ export function sourceAnnotationAuthoringSchema(formulationSchema: JsonObject, p
     // An absent source set is rejected before dispatch; still produce a valid schema for inspection.
     if (!Object.values(acceptedLayers).some(draft => rows(draft.claims).length)) { reference.items = structuredClone(authoring.properties.layer_references.items); reference.maxItems = 0; }
     fields.layer_references = reference;
-  }
-  fields.name_registry.items.properties.author_generated = { const: true };
-  if (DESCRIPTIVE_LABEL_REPORT_TYPES.includes(reportType)) {
-    fields.name_registry.items.properties.role = { type: "string", const: "descriptive_pattern" };
-    fields.name_registry.items.properties.entity_kind = {
-      type: "string", enum: ["state_pattern", "relational_pattern", "descriptive_pattern"],
-    };
   }
   const sequenceReferences = fields.claims.items.properties.sequence_edge_ids;
   const edgeIds = rows(packet.sequence_edges).map(edge => edge.id);
@@ -206,8 +222,8 @@ export function annotationRulesDigest(source: Pwrp71SourcePackage, reportType: R
     report_type: reportType,
     prompt: sourceStagePrompt(source, reportType, "annotation"),
     schema: source.schemas.reportFormulation,
-    ...(DESCRIPTIVE_LABEL_REPORT_TYPES.includes(reportType)
-      ? { label_authoring_schema: NON_IFS_LABEL_AUTHORING_SCHEMA } : {}),
+    ...(reportType === "SYNTHESIS" ? { label_authoring_schema: "synthesis-inherited-identities-1" }
+      : DESCRIPTIVE_LABEL_REPORT_TYPES.includes(reportType) ? { label_authoring_schema: NON_IFS_LABEL_AUTHORING_SCHEMA } : {}),
   });
 }
 
@@ -252,7 +268,7 @@ function projectAnnotationGraph(compiled: Row, authored: Row): Row {
 // An inherited layer title can support a comparison without naming anything in
 // this article. Only omit an unused description after checking its provenance.
 function manuscriptNameRegistry(graph: Row, manuscript: string, reportType: ReportType, layers: AcceptedSourceLayers, issues: ValidationIssue[]): Row[] {
-  const inherited = new Set(reportType === "SYNTHESIS" ? inheritedNameIds(layers) : []);
+  const inherited = new Set(reportType === "SYNTHESIS" ? inheritedNames(layers).map(name => name.name_id) : []);
   const referenced = new Set([
     ...rows(graph.relationships).flatMap(row => [row.from_name_id, row.to_name_id]),
     ...rows(graph.exile_assessments).flatMap(row => [row.name_id, ...row.protector_name_ids]),
@@ -365,10 +381,22 @@ export function compileSourceAnnotation(input: {
   }
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   const validate = ajv.compile(schema);
-  if (!validate(authored)) return { ok: false, issues: (validate.errors ?? []).map(error => issue(
-    "annotation_schema", `$${error.instancePath}${error.keyword === "required" ? `/${error.params.missingProperty}` : ""}`,
-    error.keyword === "enum" ? "Select a reference from the current source or manuscript inventory." : error.message ?? "Annotation schema validation failed.",
-  )) };
+  if (!validate(authored)) {
+    const errors = validate.errors ?? [];
+    // A mismatched inherited name fails every alternative. Give the correction
+    // call the actual identity error instead of one failure per possible name.
+    if (reportType === "SYNTHESIS" && errors.some(error => error.instancePath.startsWith("/name_registry/"))) {
+      const names = rows(plain(authored).name_registry);
+      if (names.every(name => typeof name.name_id === "string" && typeof name.name === "string")) {
+        const conflicts = sourceGraphLensIssues({ name_registry: names }, reportType, acceptedLayers);
+        if (conflicts.length) return { ok: false, issues: conflicts };
+      }
+    }
+    return { ok: false, issues: errors.map(error => issue(
+      "annotation_schema", `$${error.instancePath}${error.keyword === "required" ? `/${error.params.missingProperty}` : ""}`,
+      error.keyword === "enum" ? "Select a reference from the current source or manuscript inventory." : error.message ?? "Annotation schema validation failed.",
+    )) };
+  }
 
   const draftBinding = {
     report_type: reportType,
