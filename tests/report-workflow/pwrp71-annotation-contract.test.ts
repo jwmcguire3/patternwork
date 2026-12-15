@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import type { JsonObject, ReportType } from "../../lib/question-engine/types.ts";
@@ -67,6 +68,73 @@ test("the invalid PV role is rejected before compilation while valid descriptive
   assert.equal(rejected.ok,false);
   assert.ok(rejected.issues.some(issue => issue.code === "annotation_schema"));
   assert.equal((wrongRole.name_registry as Row[])[0].role,"context_dependent","no automatic metadata normalization");
+});
+
+test("label presence tolerates apostrophe typography while preserving authored bytes and bindings", async () => {
+  const value = await sourceFixture("MAP");
+  for (const [label, prose] of [
+    ["Don't Rush", "Don’t Rush"],
+    ["Can’t Keep Up", "Can't Keep Up"],
+    ["I’m Ready", "I’m Ready"],
+    ["We'll Wait", "We'll Wait"],
+  ]) {
+    const authored = sourceAnnotation(value, "local-label", label);
+    const text = manuscript.replace("Pause", prose);
+    const saved = structuredClone(authored);
+    const checked = compile(value, authored, text);
+    assert.equal(checked.ok, true, `${label} / ${prose}: ${JSON.stringify(checked.issues)}`);
+    if (!checked.ok) continue;
+    const annotation = checked.value.source_annotation as Row;
+    const { content_sha256: contentHash, ...payload } = annotation;
+    assert.equal(checked.value.draft.manuscript, text);
+    assert.equal(annotation.manuscript_sha256, createHash("sha256").update(text, "utf8").digest("hex"));
+    assert.equal(contentHash, digest(payload));
+    assert.equal(annotation.authored.name_registry[0].name, label);
+    assert.equal(annotation.graph.name_registry[0].name, label);
+    assert.equal((checked.value.draft.name_registry as Row[])[0].name, label);
+    assert.deepEqual(authored, saved);
+    const modified = structuredClone(checked.value);
+    modified.draft.manuscript = text.replace(prose, prose.replace(/[’']/gu, mark => mark === "’" ? "'" : "’"));
+    if (modified.draft.manuscript !== text) {
+      const stored = validateCurrentPwrp71Artifact({ reportType:"MAP", packet:value.packet, source:value.reportSource,
+        snapshotId:String(value.packet.snapshot_id), value:modified });
+      assert.equal(stored.ok, false, "typographic edits still change the manuscript binding");
+      assert.ok(stored.issues.some(issue => issue.code === "annotation_manuscript_binding"), JSON.stringify(stored.issues));
+    }
+  }
+});
+
+test("label presence keeps literal punctuation and Unicode token boundaries", async () => {
+  const value = await sourceFixture("MAP");
+  for (const [label, prose, present] of [
+    ["Don't Rush", "Dont Rush", false],
+    ["Dont Rush", "Don’t Rush", false],
+    ["Don't Rush", "Don’t Rushing", false],
+    ["Don't Rush", "ÉDon’t Rush", false],
+    ["Don't Rush", "Don’t Rush2", false],
+    ["Wait (for now)?", "Wait (for now)?", true],
+    ["Wait (for now)?", "Wait for now!", false],
+    ["A+B [pause]", "A+B [pause]", true],
+    ["A+B [pause]", "AAAB [pause]", false],
+  ] as const) {
+    const checked = compile(value, sourceAnnotation(value, "local-label", label), manuscript.replace("Pause", prose));
+    assert.equal(!checked.issues.some(issue => issue.code === "annotation_label"), present,
+      `${label} / ${prose}: ${JSON.stringify(checked.issues)}`);
+    assert.equal(checked.ok, present, `${label} / ${prose}: ${JSON.stringify(checked.issues)}`);
+  }
+});
+
+test("distinct local IDs cannot claim the same label through apostrophe typography", async () => {
+  const value = await sourceFixture("MAP");
+  const authored = sourceAnnotation(value, "local-one", "Don't Rush");
+  const names = authored.name_registry as Row[];
+  names.push({ ...names[0], name_id:"local-two", name:"Don’t Rush" });
+  const saved = structuredClone(authored);
+  const checked = compile(value, authored, manuscript.replace("Pause", "Don’t Rush"));
+  assert.equal(checked.ok, false);
+  assert.ok(checked.issues.some(issue => issue.code === "name_label_conflict"), JSON.stringify(checked.issues));
+  assert.equal(checked.issues.some(issue => issue.code === "annotation_label"), false);
+  assert.deepEqual(authored, saved);
 });
 
 test("only MAP/PV/ATT add the label recipe; shared enum changes still bind every report independently", async () => {

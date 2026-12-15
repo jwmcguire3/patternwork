@@ -107,3 +107,58 @@ test("the local descriptive namespace does not turn an open possibility into a s
   assert.equal(checked.ok, false);
   assert.ok(checked.issues.some(issue => issue.code === "annotation_name_warrant"), JSON.stringify(checked.issues));
 });
+
+test("apostrophe variants preserve exact inherited identities and cannot create fresh Synthesis labels", async () => {
+  const layers: Record<string, JsonObject> = {};
+  for (const [layer, label] of [["IFS", "Don't Rush"], ["PV", "Don’t Rush"], ["ATT", "Give ’Em Space"]] as const) {
+    const value = await sourceFixture(layer);
+    const authored = sourceAnnotation(value, "N1", label);
+    const checked = compileSourceAnnotation({ reportType:layer, manuscript:article.replace("Common Ground", label), authored,
+      attemptId:`${layer}-annotation`, authorAttemptId:`${layer}-author`, packet:value.packet,
+      source:value.reportSource, annotationRulesSha256:annotationRulesDigest(value.reportSource, layer) });
+    assert.equal(checked.ok, true, `${layer}: ${JSON.stringify(checked.issues)}`);
+    if (!checked.ok) return;
+    layers[layer] = checked.value.draft;
+  }
+  const savedLayers = structuredClone(layers);
+  const value = await sourceFixture("SYNTHESIS", layers);
+  const names = ["IFS", "PV"].map(layer => {
+    const parent = (layers[layer].name_registry as Row[])[0];
+    return { ...parent, name_id:qualifiedLayerEntity(layer, parent.name_id), supporting_claim_ids:["C1"] };
+  });
+  const authored = descriptiveAnnotation(value);
+  authored.name_registry = names;
+  const text = article.replace("Common Ground", "Don’t Rush and Give ’Em Space");
+  const compile = (candidate: JsonObject) => compileSourceAnnotation({ reportType:"SYNTHESIS", manuscript:text, authored:candidate,
+    attemptId:"synthesis-annotation", authorAttemptId:"synthesis-author", packet:value.packet, source:value.reportSource,
+    acceptedLayers:layers, annotationRulesSha256:annotationRulesDigest(value.reportSource, "SYNTHESIS") });
+  const accepted = compile(authored);
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.issues));
+  if (accepted.ok) {
+    assert.deepEqual(accepted.value.draft.name_registry, names, "qualified IDs, labels, kinds and roles remain exact");
+    const checked = validateCurrentPwrp71Artifact({value:accepted.value, reportType:"SYNTHESIS", packet:value.packet,
+      source:value.reportSource, snapshotId:String(value.packet.snapshot_id), acceptedLayers:layers});
+    assert.equal(checked.ok, true, JSON.stringify(checked.issues));
+  }
+  for (const [parentIndex, changedLabel] of [[0, "Don’t Rush"], [1, "Don't Rush"]] as const) {
+    const changed = structuredClone(authored);
+    (changed.name_registry as Row[])[parentIndex].name = changedLabel;
+    const checked = compile(changed);
+    assert.equal(checked.ok, false);
+    assert.ok(checked.issues.some(issue => issue.code === "layer_identity_conflict"), JSON.stringify(checked.issues));
+  }
+  for (const label of ["Don't Rush", "Don’t Rush", "Give 'Em Space"]) {
+    const fresh = descriptiveAnnotation(value, "new-local-id");
+    (fresh.name_registry as Row[])[0].name = label;
+    const checked = compile(fresh);
+    assert.equal(checked.ok, false);
+    assert.ok(checked.issues.some(issue => issue.code === "layer_identity_conflict"), JSON.stringify(checked.issues));
+  }
+  const reclassified = structuredClone(authored);
+  (reclassified.name_registry as Row[])[0].role = "descriptive_pattern";
+  (reclassified.name_registry as Row[])[0].entity_kind = "descriptive_pattern";
+  const rejected = compile(reclassified);
+  assert.equal(rejected.ok, false);
+  assert.ok(rejected.issues.some(issue => issue.code === "layer_identity_conflict"), JSON.stringify(rejected.issues));
+  assert.deepEqual(layers, savedLayers, "accepted layers retain their original bytes and metadata");
+});

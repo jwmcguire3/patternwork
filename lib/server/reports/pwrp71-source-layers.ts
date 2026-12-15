@@ -1,4 +1,5 @@
 import type { JsonObject, ReportType, ValidationIssue } from "../../question-engine/types.ts";
+import { labelMatchText } from "./pwrp71-claim-graph.ts";
 import { digest, plain, rows } from "./pwrp71-formulation-core.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import { validatePwrp71ReportDraft } from "./pwrp71-validation.ts";
@@ -89,6 +90,7 @@ export function sourceGraphLensIssues(graph: JsonObject, reportType: ReportType,
   }
   const inherited = new Map(Object.entries(layers).flatMap(([layer, draft]) => rows(draft.name_registry)
     .map(name => [qualifiedLayerEntity(layer, name.name_id), name] as const)));
+  const inheritedLabels = new Set([...inherited.values()].map(entry => labelMatchText(String(entry.name).trim())));
   for (const [i, name] of names.entries()) {
     const parent = inherited.get(name.name_id);
     if (parent && ["name", "entity_kind", "role"].some(field => name[field] !== parent[field])) {
@@ -99,7 +101,7 @@ export function sourceGraphLensIssues(graph: JsonObject, reportType: ReportType,
     } else if (!parent && String(name.name_id).startsWith("[")) {
       issues.push(issue("layer_identity_conflict", `$.name_registry[${i}].name_id`, "A qualified ID must identify an exact inherited entity. Use an unqualified local ID for a new descriptive label."));
     }
-    if (!parent && [...inherited.values()].some(entry => String(entry.name).toLocaleLowerCase("en-US") === String(name.name).toLocaleLowerCase("en-US"))) {
+    if (!parent && inheritedLabels.has(labelMatchText(String(name.name).trim()))) {
       issues.push(issue("layer_identity_conflict", `$.name_registry[${i}]`, "An inherited label cannot be assigned a fresh identity."));
     }
   }

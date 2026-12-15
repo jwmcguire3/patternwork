@@ -2,7 +2,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { createHash } from "node:crypto";
 import type { JsonObject, ReportType, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
 import { assertNoRespondentClassification, assertNoRespondentFullNameInGeneratedDraft, assertNoRespondentIdentityFields } from "./content-boundary.ts";
-import { CLAIM_GRAPH_VERSION, REPORTED_RESTRICTED_CONSTRUCTS } from "./pwrp71-claim-graph.ts";
+import { CLAIM_GRAPH_VERSION, labelMatchText, REPORTED_RESTRICTED_CONSTRUCTS } from "./pwrp71-claim-graph.ts";
 import { canonical, claimClosure, digest, narrativeLeakage, plain, rows, type Row } from "./pwrp71-formulation-core.ts";
 import { FORMULATION_COMPILER, compileFormulation, formulationAuthoringSchema } from "./pwrp71-formulation-compiler.ts";
 import { constrainPwrp71ReferenceSchema } from "./pwrp71-reference-schema.ts";
@@ -260,9 +260,9 @@ function annotationGraphIssues(graph: Row, manuscript: string, anchors: SourceMa
       issues.push(issue("annotation_passage_claim", `$.passage_links[${index}].claim_ids`, `Passage link references unknown claim ${JSON.stringify(claimId)}.`));
     }
   }
-  const readerText = manuscript.replace(/[*_`]+/gu, "");
+  const readerText = labelMatchText(manuscript.replace(/[*_`]+/gu, ""));
   for (const [index, name] of rows(graph.name_registry).entries()) {
-    const label = String(name.name).trim().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const label = labelMatchText(String(name.name).trim()).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const labelToken = new RegExp(`(?:^|[^\\p{L}\\p{N}_])${label}(?=$|[^\\p{L}\\p{N}_])`, "iu");
     if (!label || !labelToken.test(readerText)) issues.push(issue("annotation_label", `$.name_registry[${index}].name`, "Use a label the author actually used in the current manuscript."));
     if (!name.supporting_claim_ids.some((id: string) => ["reported", "supported_interpretation"].includes(claims.get(id)?.kind))) {

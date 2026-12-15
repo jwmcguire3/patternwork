@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
 export interface ValidationIssue { code: string; path: string; message: string }
-export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-6-reported-construct-exclusion";
+export const CLAIM_GRAPH_VERSION = "pwrp71-claim-graph-source-7-label-apostrophes";
 export const REPORTED_RESTRICTED_CONSTRUCTS: readonly string[] = ["manager", "firefighter", "exile", "vulnerable_part", "self_led_capacity", "unblending", "burden"];
 export type AcceptedClaimGraphLayers = Readonly<Record<string, Record<string, unknown>>>;
+
+/** Only for finding a printed name or detecting label collisions. Keep authored
+ * strings and exact inherited identities intact in the graph and receipts. */
+export function labelMatchText(text: string): string {
+  return text.replace(/\u2019/gu, "'").toLocaleLowerCase("en-US");
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
@@ -242,7 +249,7 @@ export function validatePwrp71ClaimGraph(draft: Record<string, unknown>, packet:
     const id = String(name.name_id);
     const label = String(name.name).trim();
     if (!label || label.toLocaleLowerCase("en-US") === "self") issues.push(issue("name_registry", `$.name_registry[${i}].name`, "Self is represented through claims, not a name-registry entity."));
-    const key = label.toLocaleLowerCase("en-US");
+    const key = labelMatchText(label);
     const previous = nameLabels.get(key) ?? [];
     const group = [...previous, name];
     if (previous.some(prior => prior.name_id !== id)
