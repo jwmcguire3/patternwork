@@ -46,28 +46,30 @@ const references = { type: "array", items: string };
 const status = { type: "string", enum: ["adequate", "revise"] };
 
 export function sourceReviewAuthoringSchema(reportType: ReportType): JsonObject {
+  // In constrained generation, describe the reader's experience and the
+  // evidence for each finding before committing to its disposition or route.
   return strictObject({
-    verdict: { type: "string", enum: ["accept", "revise", "invalid_input"] },
-    revision_target: { type: "string", enum: ["none", "source", "manuscript", "annotation"] },
+    summary: string,
     issues: {
       type: "array",
       items: strictObject({
         id: string,
-        disposition: { type: "string", enum: ["blocking", "precision_note"] },
+        problem: string,
+        reader_impact: string,
         category: { type: "string", enum: ["source_invalid", "fidelity", "omission", "richness", "prose", "annotation"] },
         owner: { type: "string", enum: ["source", "manuscript", "annotation"] },
         anchor_ids: references,
         evidence_ids: references,
-        problem: string,
-        reader_impact: string,
-        requested_change: string,
         ...(reportType === "SYNTHESIS" ? { layer_references: { type: "array", items: strictObject({
           report_type: { type: "string", enum: [...SOURCE_LAYER_TYPES] }, claim_ids: references,
         }) } } : {}),
+        requested_change: string,
+        disposition: { type: "string", enum: ["blocking", "precision_note"] },
       }),
     },
     quality_assessment: strictObject(Object.fromEntries(DIMENSIONS.map(dimension => [dimension, status]))),
-    summary: string,
+    revision_target: { type: "string", enum: ["none", "source", "manuscript", "annotation"] },
+    verdict: { type: "string", enum: ["accept", "revise", "invalid_input"] },
   });
 }
 

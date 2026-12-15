@@ -3,6 +3,7 @@ import { assertProviderPayloadPrivacy } from "../openrouter/privacy-boundary.ts"
 import type { ProviderPrivacyIdentityContext } from "../openrouter/types.ts";
 import { digest } from "./pwrp71-formulation-core.ts";
 import { annotationRulesDigest, compileSourceAnnotation, parseSourceManuscript } from "./pwrp71-source-annotation.ts";
+import { buildSourceAuthorRecord } from "./pwrp71-source-record.ts";
 import { sourceRepairBrief, sourceReviewCorrectionIssues, prepareSourceReview, validateSourceReview } from "./pwrp71-source-review.ts";
 import type { Pwrp71StructuralReviewReceipt } from "./pwrp71-review.ts";
 import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
@@ -195,8 +196,11 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
   }
 
   function write(data: JsonObject, mode: "initial" | "semantic_repair"): Promise<StageResult<string>> {
+    const record = mode === "initial"
+      ? buildSourceAuthorRecord(sourceRecord, object(canonicalSource.authored_question_context) ?? {})
+      : sourceRecord;
     return stage({
-      stage: "manuscript", data: { source_record: sourceRecord, ...authorLayers, ...data }, mode,
+      stage: "manuscript", data: { source_record: record, ...authorLayers, ...data }, mode,
       validate: ({ raw }) => manuscriptResult(raw),
       preserve: ({ raw: previous }, { raw: corrected }) => {
         if (typeof previous.manuscript !== "string" || !parseSourceManuscript(previous.manuscript).ok || previous.manuscript === corrected.manuscript) return [];
@@ -224,7 +228,7 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     const annotation = object(artifact.source_annotation)!;
     const result = await stage({
       stage: "source_review", data: {
-        source: canonicalSource, ...layerInput, manuscript: artifact.draft.manuscript, anchors: annotation.anchors,
+        manuscript: artifact.draft.manuscript, source: canonicalSource, ...layerInput, anchors: annotation.anchors,
         annotation: providerAnnotation(object(annotation.graph)!),
       }, mode,
       validate: ({ raw }) => validateSourceReview({ value: prepareSourceReview(raw, artifact, packet, source), artifact, packet, source, acceptedLayers }),

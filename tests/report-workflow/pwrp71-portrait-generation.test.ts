@@ -6,6 +6,8 @@ import { generateCanonicalReport } from "../../lib/server/reports/generator.ts";
 import { SOURCE_MANUSCRIPT_SCHEMA } from "../../lib/server/reports/pwrp71-source-annotation.ts";
 import { qualifiedLayerEntity } from "../../lib/server/reports/pwrp71-source-layers.ts";
 import { sourceStagePrompt } from "../../lib/server/reports/pwrp71-source-prompts.ts";
+import { buildPwrp71AuthoredQuestionContext } from "../../lib/server/reports/pwrp71-question-context.ts";
+import { buildSourceAnswerRecord } from "../../lib/server/reports/pwrp71-source-record.ts";
 import { sourceWorkflowFixture, sourceTransport, sourceStageOutput, sourceGenerationOptions,
   acceptedSourceReview, requestData, type Row } from "./helpers/v105-source-fixtures.ts";
 
@@ -39,13 +41,25 @@ test("all five lenses author from answers, annotate exact prose, and independent
     const authorData = requestData(requests[0]);
     const observation = (value.packet.observations as Row[])[0];
     const sourceQuestion = value.questionSource.questionBank.items.find(item => item.id === observation.item_id)!;
-    assert.ok(JSON.stringify(authorData.source_record).includes(sourceQuestion.prompt));
+    if (type === "MAP") {
+      assert.equal(authorData.source_record.situations[0].account, "The last time I had time to myself with nothing urgent to do, I let myself rest.");
+      assert.equal(authorData.source_record.situations[0].answers, undefined);
+    } else {
+      // The isolated D65 fixture has no situation opener, so retain its full question.
+      assert.equal(authorData.source_record.situations[0].answers[0].question, sourceQuestion.prompt);
+    }
     assert.ok(JSON.stringify(authorData.source_record).includes(observation.text));
     assert.deepEqual(Object.keys(authorData).sort(), type === "SYNTHESIS" ? ["accepted_layer_manuscripts", "source_record"] : ["source_record"]);
     assert.doesNotMatch(JSON.stringify(authorData), /writer_view|presentation_brief|exile_assessments|evidence_ids|rationale|source_annotation_sha256/u);
     assert.equal(requestData(requests[1]).manuscript, value.manuscript);
     assert.equal(requestData(requests[2]).manuscript, value.manuscript);
     assert.equal(requestData(requests[2]).source.authored_question_context.observations[0].option_text, observation.text);
+    assert.equal(requestData(requests[2]).source.authored_question_context.observations[0].prompt, sourceQuestion.prompt);
+    assert.equal(Object.keys(requestData(requests[2]))[0], "manuscript");
+    const reviewFields = requests[2].schema.properties as Row;
+    assert.deepEqual(Object.keys(reviewFields), ["summary", "issues", "quality_assessment", "revision_target", "verdict"]);
+    const finding = Object.keys(reviewFields.issues.items.properties);
+    assert.ok(finding.indexOf("reader_impact") < finding.indexOf("disposition"));
     assert.equal(saved?.draft.manuscript, value.manuscript);
     assert.ok(saved?.source_annotation.content_sha256);
     if (result.ok) {
@@ -150,7 +164,9 @@ test("every lens keeps the repair brief separate from first authorship through f
     }
     assert.deepEqual(requestData(authors[3]).repair, requestData(authors[2]).repair);
     assert.ok(requestData(authors[3]).format_correction);
-    for (const request of authors) assert.deepEqual(requestData(request).source_record, requestData(authors[0]).source_record);
+    assert.deepEqual(requestData(authors[1]).source_record, requestData(authors[0]).source_record);
+    const exact = buildSourceAnswerRecord(value.packet, buildPwrp71AuthoredQuestionContext(value.packet, value.questionSource));
+    for (const request of authors.slice(2)) assert.deepEqual(requestData(request).source_record, exact);
     if (result.ok) assert.equal((result.value.artifact as Row).draft.manuscript, repaired);
   }
 });

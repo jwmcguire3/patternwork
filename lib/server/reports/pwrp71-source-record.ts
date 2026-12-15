@@ -1,5 +1,7 @@
 import type { JsonObject } from "../../question-engine/types.ts";
 
+export { buildSourceAuthorRecord } from "./pwrp71-source-account.ts";
+
 const actionCaptures = new Set(["first_action", "next_action", "later_action", "during_action", "self_response"]);
 const authoredSteps = new Set(["first", "later", "selected", "next", "edge", "recovery", "during", "comparison", "self_response", "return"]);
 const comparisonItems = new Set(["D56", "D57", "D58", "D77"]);

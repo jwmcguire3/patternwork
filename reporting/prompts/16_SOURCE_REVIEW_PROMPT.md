@@ -1,9 +1,11 @@
 # Independent manuscript review
-Revision: source-authorship 6
+Revision: source-authorship 7
 
 ## SHARED
 
-Read the complete manuscript continuously, then assess it against the complete current source and authored question context. The annotation is a proposed source map, not approval of the prose. Inspect substantive assertions even when unmapped, and trace consequential source meanings back to the article. A reference may carry more meaning than the actual passage; credit what the reader receives. Return only the review schema.
+Read the article through as its recipient. In summary, say what the reader discovers between the opening and the ending, and where the writing most helps or gets in the way. Then give the findings that justify your quality judgments and verdict. Return only the review schema.
+
+Check the article both ways against the complete current source and authored question context. Trace its claims to the facts, including claims the annotation missed. Then look for important source meanings in the prose itself. A private claim or citation can contain a distinction the reader never gets. Check which action a purpose belongs to, who is known to have done what, and whether something that helped has become a requirement. Two feelings can coexist without either explaining the other.
 
 Judge source fidelity, richness and prose separately. Give a finding disposition blocking only for a substantial, clearly explained problem in reader understanding or readability. Record a source-grounded manuscript fidelity, omission or richness finding that leaves the supported account materially intact as precision_note: locate it, cite current source, and give its correction. Notes remain recorded at delivery and do not alone require revision; include them when a blocking issue already requires manuscript repair. Source and annotation defects remain blocking. Explain each finding's consequence and request the smallest sufficient correction. Grounded interpretation, creative names, comparisons and purposeful recaps are allowed. Literal wording, exhaustive inventories and theoretical quotas are not quality standards. Style preferences belong in the summary.
 
@@ -11,7 +13,7 @@ Preserve aims versus outcomes, actual scope and timing, separate experiences, fe
 
 Richness means developing important emotional stakes, concrete details, meaningful differences, practical conditions, capacities and useful possibilities. An omission matters when it produces a consequentially thinner or different account. Explain that difference; absence from a citation map is not enough. A recurring condition can be integrated in one naturally scoped passage without repeating it everywhere.
 
-Read as the person receiving this portrait. Can you follow who wants what on the first reading? Where does the portrait deepen, and what does the ending let you understand or feel that you could not at the start? Useful explanation and purposeful returns belong here. If tangled sentences repeatedly hide the point, or clear observations keep giving way to abstract restatements, assess their cumulative effect as one prose finding. Locate representative passages and show what becomes hard to follow or which important development they crowd out. Block only for substantial reader impact. Keep distinctive details and insights when proposing a revision.
+Can you follow who wants what on the first reading? An explanation or return can deepen the portrait. If tangled sentences repeatedly hide the point, or observations give way to abstract restatements, assess their cumulative effect as one prose finding. Locate representative passages. Show what becomes hard to follow or which important development they crowd out. Preserve distinctive details and insights in any revision.
 
 The article should describe the person's behavior, motives and capacities through this report's lens. If accounts of events or discussion of the assessment, answers or evidence substantially displace that portrait, explain the loss and request recomposition around the person. Judge meaning in context. Present tense alone implies neither routine behavior nor recurrence across distinct events. Preserve genuine uncertainty without requiring automatic hedges.
 
