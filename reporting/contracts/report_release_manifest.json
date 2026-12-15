@@ -1,7 +1,7 @@
 {
   "report_release": "PWRP-7.1.0-candidate.1",
   "kind": "content_binding_not_approval",
-  "content_binding": "2dc8cc24bcbcfcf0a423c764e339661b341c5293830371232d0b35278080e707",
+  "content_binding": "52a08eeee7afc9f5e8e86f796cb930d20ff57653fe6087ed66ef9c5d1246dea3",
   "files": {
     "contracts/ADDED_CHANNELS.md": "181010878a5955f3912498054e3520a9c192ebc72014d0277c978851d2dbfbde",
     "contracts/CONSTRUCT_GUIDE.md": "9261618dbb8a1fa4390e198fd18965c98728cf8ac7fb56228b49adf601308632",
@@ -19,7 +19,7 @@
     "prompts/05_SYNTHESIS_REPORT_PROMPT.md": "d6b5ba0d37222d5715a05bc09473c8fa6ef065d57fed43dcb1ce21c6e40d54a2",
     "prompts/06_REVIEWER_PROMPT.md": "1c7c1d86b1851a58b6b7dce3d0f124112079f9ff8344549ecb143b1cdb6c22f9",
     "prompts/07_REPAIR_REPORT_PROMPT.md": "cbb14eeca33c4e73591be24a1c861e3fbff7d366599bb32255b8c061688d8544",
-    "prompts/08_VOICE_COMPANION.md": "9d21569c59d5bdd8cdffcbac714f661e3ba66ef05e529ce83fb918eeecbd8786",
+    "prompts/08_VOICE_COMPANION.md": "6c9ce80e3111709c539fa448f731af66c4e87cacb95731d4a77b842338131f80",
     "prompts/09_FORMULATION_PROMPT.md": "fcd596dec397277e5172a2b77d7b2d6d5d4a38a3d9cc631144389fd4818f5400",
     "prompts/10_NARRATIVE_PROMPT.md": "d19839dc4c0adcff845f05ac6182d1668f90c45ef6271708c6095d6ab5b684db",
     "prompts/11_PRESENTATION_PROMPT.md": "be6eb9aa2dc107bf0f35087a5e8c4599141c0464c1727280352b3f031833febc",

@@ -306,7 +306,7 @@ test("the definition reaches only annotation systems while shared provider proje
     const annotation = sourceStagePrompt(source,reportType,"annotation");
     assert.equal(annotation.split(definition).length-1,1);
     const writer = sourceStagePrompt(source,reportType,"manuscript");
-    assert.equal(writer,`${source.prompts[authorKeys[reportType]]}\n${source.prompts.voiceCompanion}`);
+    assert.equal(writer,source.prompts[authorKeys[reportType]]);
     assert.equal(writer.includes("distinct_event_recurrence"),false);
     assert.equal(sourceStagePrompt(source,reportType,"source_review").includes("distinct_event_recurrence"),false);
   }

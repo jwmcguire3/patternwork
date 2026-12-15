@@ -28,11 +28,7 @@ for (const type of ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const) {
     }, request => { requests.push(request); })));
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(requests.length, 6);
-    const sample = value.reportSource.prompts.voiceCompanion;
-    assert.match(sample, /fictional portrait/u);
-    assert.equal(requests[0].system, `${value.reportSource.prompts[authors[type]]}\n${sample}`);
-    for (const request of requests) assert.ok(!request.prompt.includes(sample), "a style example is never evidence");
-    for (const request of requests.slice(1)) assert.ok(!request.system.includes(sample), "only the initial writer gets the example");
+    assert.equal(requests[0].system, value.reportSource.prompts[authors[type]]);
     assert.equal(requests[3].system, value.reportSource.prompts.sourceRepair);
     assert.notEqual(requests[3].system, requests[0].system);
     assert.deepEqual(requests[3].schema, requests[0].schema);

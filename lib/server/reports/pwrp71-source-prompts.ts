@@ -21,7 +21,7 @@ function section(text: string, heading: string): string {
 /** Each stage receives its own brief and only the current report lens. */
 export function sourceStagePrompt(source: Pwrp71SourcePackage, reportType: ReportType, stage: SourcePromptStage): string {
   if (stage === "manuscript_repair") return source.prompts.sourceRepair;
-  if (stage === "manuscript") return `${source.prompts[authorKeys[reportType]]}\n${source.prompts.voiceCompanion}`;
+  if (stage === "manuscript") return source.prompts[authorKeys[reportType]];
   if (reportType === "IFS") return stage === "annotation" ? source.prompts.ifsAnnotation : source.prompts.ifsSourceReviewer;
   const prompt = stage === "annotation" ? source.prompts.sourceAnnotation : source.prompts.sourceReviewer;
   return `${section(prompt, "SHARED")}\n\n${reportType} LENS\n\n${section(prompt, reportType)}`;
