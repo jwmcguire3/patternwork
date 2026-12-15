@@ -2,7 +2,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { createHash } from "node:crypto";
 import type { JsonObject, ReportType, ValidationIssue, ValidationResult } from "../../question-engine/types.ts";
 import { assertNoRespondentClassification, assertNoRespondentFullNameInGeneratedDraft, assertNoRespondentIdentityFields } from "./content-boundary.ts";
-import { CLAIM_GRAPH_VERSION, labelMatchText, REPORTED_RESTRICTED_CONSTRUCTS } from "./pwrp71-claim-graph.ts";
+import { CLAIM_GRAPH_VERSION, labelMatchText, REPORTED_RESTRICTED_CONSTRUCTS, validatePwrp71ClaimGraph } from "./pwrp71-claim-graph.ts";
 import { canonical, claimClosure, digest, narrativeLeakage, plain, rows, type Row } from "./pwrp71-formulation-core.ts";
 import { FORMULATION_COMPILER, compileFormulation, formulationAuthoringSchema } from "./pwrp71-formulation-compiler.ts";
 import { constrainPwrp71ReferenceSchema } from "./pwrp71-reference-schema.ts";
@@ -107,14 +107,18 @@ export function parseSourceManuscript(markdown: unknown): ValidationResult<Sourc
   return leakage.length ? { ok: false, issues: leakage } : { ok: true, issues: [], value: { title, sections, anchors } };
 }
 
+function inheritedNameIds(layers: AcceptedSourceLayers): string[] {
+  return Object.entries(layers).flatMap(([layer, draft]) =>
+    rows(draft.name_registry).map(name => qualifiedLayerEntity(layer, name.name_id)));
+}
+
 export function sourceAnnotationAuthoringSchema(formulationSchema: JsonObject, packet: JsonObject, reportType: ReportType, anchors?: readonly SourceManuscriptAnchor[], acceptedLayers: AcceptedSourceLayers = {}): JsonObject {
   const authoring = formulationAuthoringSchema(constrainPwrp71ReferenceSchema(formulationSchema, packet));
   const fields = Object.fromEntries(graphFields.map(field => [field, authoring.properties[field]]));
   if (reportType === "SYNTHESIS") {
     // Expose the existing graph identity rule before annotation is authored.
     // New descriptive labels use local IDs; qualified IDs belong to exact inherited entities.
-    const inheritedIds = Object.entries(acceptedLayers).flatMap(([layer, draft]) =>
-      rows(draft.name_registry).map(name => qualifiedLayerEntity(layer, name.name_id)));
+    const inheritedIds = inheritedNameIds(acceptedLayers);
     const nameId = fields.name_registry.items.properties.name_id;
     const localId = { ...nameId, pattern: "^[^\\[]" };
     fields.name_registry.items.properties.name_id = {
@@ -198,7 +202,7 @@ export function annotationRulesDigest(source: Pwrp71SourcePackage, reportType: R
     contract: ANNOTATION_CONTRACT,
     compiler: FORMULATION_COMPILER,
     claim_graph: CLAIM_GRAPH_VERSION,
-    projection: "relationship-premise-closure-and-distinct-name-records-3",
+    projection: reportType === "SYNTHESIS" ? "synthesis-manuscript-labels-4" : "relationship-premise-closure-and-distinct-name-records-3",
     report_type: reportType,
     prompt: sourceStagePrompt(source, reportType, "annotation"),
     schema: source.schemas.reportFormulation,
@@ -245,7 +249,27 @@ function projectAnnotationGraph(compiled: Row, authored: Row): Row {
   return { ...graph, relationships };
 }
 
-function annotationGraphIssues(graph: Row, manuscript: string, anchors: SourceManuscriptAnchor[]): ValidationIssue[] {
+// An inherited layer title can support a comparison without naming anything in
+// this article. Only omit an unused description after checking its provenance.
+function manuscriptNameRegistry(graph: Row, manuscript: string, reportType: ReportType, layers: AcceptedSourceLayers, issues: ValidationIssue[]): Row[] {
+  const inherited = new Set(reportType === "SYNTHESIS" ? inheritedNameIds(layers) : []);
+  const referenced = new Set([
+    ...rows(graph.relationships).flatMap(row => [row.from_name_id, row.to_name_id]),
+    ...rows(graph.exile_assessments).flatMap(row => [row.name_id, ...row.protector_name_ids]),
+  ]);
+  const readerText = labelMatchText(manuscript.replace(/[*_`]+/gu, ""));
+  return rows(graph.name_registry).filter((name, index) => {
+    const label = labelMatchText(String(name.name).trim()).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const labelToken = new RegExp(`(?:^|[^\\p{L}\\p{N}_])${label}(?=$|[^\\p{L}\\p{N}_])`, "iu");
+    if (label && labelToken.test(readerText)) return true;
+    if (label && inherited.has(name.name_id) && name.role === "descriptive_pattern"
+      && name.entity_kind !== "ifs_part" && !referenced.has(name.name_id)) return false;
+    issues.push(issue("annotation_label", `$.name_registry[${index}].name`, "Use a label the author actually used in the current manuscript."));
+    return true;
+  });
+}
+
+function annotationGraphIssues(graph: Row, anchors: SourceManuscriptAnchor[]): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const claims = new Map(rows(graph.claims).map(claim => [claim.id, claim]));
   const names = new Map(rows(graph.name_registry).map(name => [name.name_id, name]));
@@ -260,11 +284,7 @@ function annotationGraphIssues(graph: Row, manuscript: string, anchors: SourceMa
       issues.push(issue("annotation_passage_claim", `$.passage_links[${index}].claim_ids`, `Passage link references unknown claim ${JSON.stringify(claimId)}.`));
     }
   }
-  const readerText = labelMatchText(manuscript.replace(/[*_`]+/gu, ""));
   for (const [index, name] of rows(graph.name_registry).entries()) {
-    const label = labelMatchText(String(name.name).trim()).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    const labelToken = new RegExp(`(?:^|[^\\p{L}\\p{N}_])${label}(?=$|[^\\p{L}\\p{N}_])`, "iu");
-    if (!label || !labelToken.test(readerText)) issues.push(issue("annotation_label", `$.name_registry[${index}].name`, "Use a label the author actually used in the current manuscript."));
     if (!name.supporting_claim_ids.some((id: string) => ["reported", "supported_interpretation"].includes(claims.get(id)?.kind))) {
       issues.push(issue("annotation_name_warrant", `$.name_registry[${index}].supporting_claim_ids`, "A retained identity needs at least one settled supporting claim."));
     }
@@ -359,9 +379,16 @@ export function compileSourceAnnotation(input: {
   };
   const compiled = compileFormulation(plain(authored), packet, draftBinding);
   if (compiled.issues.length) return { ok: false, issues: compiled.issues };
-  const graph = projectAnnotationGraph(compiled.value, compiled.authored);
-  const problems = [...annotationGraphIssues(graph, manuscript, anchors), ...sourceGraphLensIssues(graph, reportType, acceptedLayers)];
+  const fullGraph = projectAnnotationGraph(compiled.value, compiled.authored);
+  const problems = [...annotationGraphIssues(fullGraph, anchors), ...sourceGraphLensIssues(fullGraph, reportType, acceptedLayers)];
+  const registry = manuscriptNameRegistry(fullGraph, manuscript, reportType, acceptedLayers, problems);
+  if (registry.length !== fullGraph.name_registry.length) {
+    // The draft validator sees only the projected names. Check every original
+    // identity and support reference first so projection cannot hide conflicts.
+    validatePwrp71ClaimGraph({ ...fullGraph, report_type: reportType }, packet, problems, false, acceptedLayers);
+  }
   if (problems.length) return { ok: false, issues: problems };
+  const graph: Row = { ...fullGraph, name_registry: registry };
 
   const payload = {
     contract: ANNOTATION_CONTRACT,
@@ -373,7 +400,7 @@ export function compileSourceAnnotation(input: {
     authored: compiled.authored,
     graph,
     // The receipt addresses the compiler's bound value before projection.
-    // The graph omits legacy fields, redundant premises and exact name copies.
+    // The graph also omits redundant premises, duplicate rows and unused inherited descriptions.
     compilation: compiled.derivation,
     anchors,
   };
