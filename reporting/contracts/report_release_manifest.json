@@ -1,7 +1,7 @@
 {
   "report_release": "PWRP-7.1.0-candidate.1",
   "kind": "content_binding_not_approval",
-  "content_binding": "7e8a68847a3c14fcfd445bed0a6d2a7453f661ab8b6cb8d32e7b69bc5cfbf95a",
+  "content_binding": "52a08eeee7afc9f5e8e86f796cb930d20ff57653fe6087ed66ef9c5d1246dea3",
   "files": {
     "contracts/ADDED_CHANNELS.md": "181010878a5955f3912498054e3520a9c192ebc72014d0277c978851d2dbfbde",
     "contracts/CONSTRUCT_GUIDE.md": "9261618dbb8a1fa4390e198fd18965c98728cf8ac7fb56228b49adf601308632",
@@ -25,10 +25,10 @@
     "prompts/11_PRESENTATION_PROMPT.md": "be6eb9aa2dc107bf0f35087a5e8c4599141c0464c1727280352b3f031833febc",
     "prompts/12_IFS_AUTHOR_PROMPT.md": "4339f2a6a50d80688f0d59b3d7fe276dc03735fbeadd90dac39db657e045d8d4",
     "prompts/13_IFS_ANNOTATION_PROMPT.md": "99ed5ba837f0692f2ea5464893a8af2c79f072a273a6a8dcc7f63c64de1e6e4c",
-    "prompts/14_IFS_SOURCE_REVIEW_PROMPT.md": "7762328529ba8df6817505f63fbf7f342dc98a258ea193015bd23a18994cd537",
+    "prompts/14_IFS_SOURCE_REVIEW_PROMPT.md": "3079168d9693d2eaf8d9804c35ef275b7d5e00dec4d0c850849baa127dd3ba6e",
     "prompts/15_SOURCE_ANNOTATION_PROMPT.md": "457c671a5decdac8ca24f5a04a916ccfee768dbfbae9722fbbca19023449c0e8",
-    "prompts/16_SOURCE_REVIEW_PROMPT.md": "9cdc31a3c4fa8c488f8531bf7463e24365fe590817c777183c755666bd8edd6e",
-    "prompts/17_SOURCE_REPAIR_PROMPT.md": "86804b6ced195c9c50d5164308174ae1de58b4ac7789d1229f25f1ec9c8d4916",
+    "prompts/16_SOURCE_REVIEW_PROMPT.md": "47e92c94d9755479932bbe543ef439357c7303cda1903f97eaf681d0c8d89066",
+    "prompts/17_SOURCE_REPAIR_PROMPT.md": "191d0a2d423efc2cd4bc72d0e2757ee6afaeb98233a13ceb1932cc936617c682",
     "schemas/report_draft.schema.json": "ee0c893153bdfb65323695bd5bcc662021ebe80361ca2b2716ceacd7f3a9b77a",
     "schemas/report_formulation.schema.json": "9e28e38562d91fd0bd6add97927cdeb5c2886ee0def8b615f7e75e42bbe67030",
     "schemas/report_narrative.schema.json": "91bc71e04119466a5d00ce99d9d4d56e8bf45df99a66b2822f8249b9e384c00a",

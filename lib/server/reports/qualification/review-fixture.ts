@@ -14,7 +14,7 @@ export function structuralReviewFixture(input: {
   const revision_target = owners.has("source") ? "source" : owners.has("manuscript") ? "manuscript"
     : owners.has("annotation") ? "annotation" : "none";
   return prepareSourceReview({
-    passage_edit: null, verdict, revision_target, issues,
+    proposed_manuscript: null, verdict, revision_target, issues,
     quality_assessment: {
       source_fidelity: blockers.some(issue => ["source_invalid", "fidelity", "omission"].includes(String(issue.category))) ? "revise" : "adequate",
       richness: blockers.some(issue => issue.category === "richness") ? "revise" : "adequate",

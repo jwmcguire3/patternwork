@@ -34,7 +34,7 @@ export function offlinePwrp71StageOutput(input: {
       passage_links: [{ anchor_id: "paragraph-1", claim_ids: [claim.id] }] };
   }
   if (request.schemaName.endsWith("_source_review_2")) {
-    return { passage_edit: null, verdict: "accept", revision_target: "none", issues: [],
+    return { proposed_manuscript: null, verdict: "accept", revision_target: "none", issues: [],
       ...(data.comparison ? { preferred_version: "original" } : {}),
       quality_assessment: { source_fidelity: "adequate", richness: "adequate", prose: "adequate" },
       summary: "Deterministic transport fixture; not an independent semantic judgment." };

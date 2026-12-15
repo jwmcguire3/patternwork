@@ -8,7 +8,7 @@ import type { Pwrp71SourcePackage } from "./pwrp71-source.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 import { acceptedLayerBindings, SOURCE_LAYER_TYPES } from "./pwrp71-source-layers.ts";
 
-export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-6";
+export const SOURCE_REVIEW_CONTRACT = "PWRP-SOURCE-REVIEW-7";
 
 const DIMENSIONS = ["source_fidelity", "richness", "prose"] as const;
 const REVIEW_BINDINGS = ["review_contract", "report_release", "reviewed_draft_sha256", "reviewed_manuscript_sha256", "reviewed_source_annotation_sha256", "reviewed_evidence_sha256", "accepted_layers_sha256"] as const;
@@ -30,7 +30,7 @@ interface SourceReviewIssue extends JsonObject {
 }
 
 interface SourceReview extends JsonObject {
-  readonly passage_edit: { anchor_ids: string[]; alternative: string; reader_gain: string } | null;
+  readonly proposed_manuscript: string | null;
   readonly verdict: ReviewVerdict;
   readonly revision_target: IssueOwner | "none";
   readonly issues: SourceReviewIssue[];
@@ -47,12 +47,8 @@ const references = { type: "array", items: string };
 const status = { type: "string", enum: ["adequate", "revise"] };
 
 export function sourceReviewAuthoringSchema(reportType: ReportType, comparison = false): JsonObject {
-  // Try an edit in the article's voice before explaining the judgment.
+  // Complete the assessment of the original before offering any alternative.
   return strictObject({
-    passage_edit: { anyOf: [
-      strictObject({ anchor_ids: references, alternative: string, reader_gain: string }),
-      { type: "null" },
-    ] },
     summary: string,
     issues: {
       type: "array",
@@ -75,6 +71,7 @@ export function sourceReviewAuthoringSchema(reportType: ReportType, comparison =
     revision_target: { type: "string", enum: ["none", "source", "manuscript", "annotation"] },
     verdict: { type: "string", enum: ["accept", "revise", "invalid_input"] },
     ...(comparison ? { preferred_version: { type: "string", enum: ["original", "revision"] } } : {}),
+    proposed_manuscript: { anyOf: [string, { type: "null" }] },
   });
 }
 
@@ -136,15 +133,6 @@ function referenceIssues(review: SourceReview, artifact: Pwrp71ReportArtifact, p
   const liveResponses = new Set(rows(packet.administration_provenance).map(row => row.live_response_id));
   const staleResponses = new Set([...strings(packet.superseded_response_ids), ...strings(packet.invalidated_response_ids)]);
   const issueIds = new Set<string>();
-  if (review.passage_edit) {
-    const edit = review.passage_edit;
-    if (!edit.anchor_ids.length || edit.anchor_ids.some(id => !anchors.has(id))) {
-      issues.push(issue("review_passage_required", "$.passage_edit.anchor_ids", "Locate the proposed edit in the current article."));
-    }
-    for (const field of ["alternative", "reader_gain"] as const) {
-      if (!nonempty(edit[field])) issues.push(issue("review_edit_text", `$.passage_edit.${field}`, "Supply the alternative wording and what the reader gains."));
-    }
-  }
   for (const [index, row] of review.issues.entries()) {
     const path = `$.issues[${index}]`;
     if (!nonempty(row.id) || issueIds.has(row.id)) issues.push(issue("review_issue_id", `${path}.id`, "Give each substantive issue a distinct nonempty ID."));
@@ -265,11 +253,9 @@ export function sourceReviewCorrectionIssues(previous: JsonObject, next: JsonObj
   const priorQuality = object(previous.quality_assessment);
   const nextQuality = object(next.quality_assessment);
   const lostCriticism = (path: string) => issue("review_criticism_lost", path, "Preserve the original substantive criticism during review format correction.");
-  const priorEdit = object(previous.passage_edit);
-  const nextEdit = object(next.passage_edit);
-  if (previous.passage_edit === null && nextEdit) issues.push(lostCriticism("$.passage_edit"));
-  for (const field of ["alternative", "reader_gain"] as const) {
-    if (nonempty(priorEdit?.[field]) && priorEdit?.[field] !== nextEdit?.[field]) issues.push(lostCriticism(`$.passage_edit.${field}`));
+  if ((typeof previous.proposed_manuscript === "string" || previous.proposed_manuscript === null)
+    && previous.proposed_manuscript !== next.proposed_manuscript) {
+    issues.push(issue("review_proposal_changed", "$.proposed_manuscript", "Preserve the proposed manuscript or null during format correction."));
   }
   for (const prior of priorIssues) {
     const fields = ["category", "problem", "reader_impact", "requested_change"] as const;
@@ -302,7 +288,7 @@ export function sourceReviewCorrectionIssues(previous: JsonObject, next: JsonObj
 }
 
 /** Project manuscript-owned concerns and selected answers, without the graph or reviewer's proof commentary. */
-export function sourceRepairBrief(review: JsonObject, artifact: Pwrp71ReportArtifact, canonicalSource: JsonObject): JsonObject {
+export function sourceRepairBrief(review: JsonObject, artifact: Pwrp71ReportArtifact, canonicalSource: JsonObject): { problems: JsonObject[] } {
   const anchors = new Map(rows(object(artifact.source_annotation)?.anchors).map(anchor => [anchor.anchor_id, anchor.text]));
   const context = object(canonicalSource.authored_question_context);
   const answers = new Map(rows(context?.observations).map(answer => [answer.evidence_id, answer]));
@@ -310,13 +296,12 @@ export function sourceRepairBrief(review: JsonObject, artifact: Pwrp71ReportArti
   const occurrences = new Map(rows(canonicalSource.episodes).map(episode => [episode.id, episode]));
   const findings = rows(review.issues).filter(row => row.owner === "manuscript");
   const corrections = findings.filter(row => row.disposition === "correction");
-  const edit = object(review.passage_edit);
   const passages = (ids: unknown) => strings(ids).flatMap(id => {
     const passage = anchors.get(id);
     return typeof passage === "string" ? [passage] : [];
   });
   // Explicit historical precision diagnostics and required repairs keep their full briefs.
-  const selected = review.verdict === "accept" && (edit || corrections.length) ? corrections : findings;
+  const selected = review.verdict === "accept" && (review.proposed_manuscript || corrections.length) ? corrections : findings;
   const problems: JsonObject[] = selected.map(row => ({
     passages: passages(row.anchor_ids),
     problem: row.problem,
@@ -331,6 +316,5 @@ export function sourceRepairBrief(review: JsonObject, artifact: Pwrp71ReportArti
       return [{ question: answer.prompt, answer: answer.option_text, context: occurrence?.context ?? answer.context, basis: observation.basis, kind: answer.capture }];
     }),
   }));
-  if (edit) problems.unshift({ passages: passages(edit.anchor_ids), alternative: edit.alternative, reader_gain: edit.reader_gain });
   return { problems };
 }

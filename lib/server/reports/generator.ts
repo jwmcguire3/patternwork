@@ -45,7 +45,7 @@ export const PWRP71_INPUT_GUIDANCE_VERSION = "pwrp71-source-input-v3-all-lenses"
 /** Separately versioned construction strategy; historical source guidance remains loadable. */
 export const PWRP71_REPAIR_STRATEGY_VERSION = "pwrp71-scoped-repair-brief-v2";
 /** Budgeted structural/coverage correction after a fresh generation's semantic revision. */
-export const PWRP71_GENERATION_REPAIR_VERSION = "pwrp71-source-generation-v5-compared-edits";
+export const PWRP71_GENERATION_REPAIR_VERSION = "pwrp71-source-generation-v6-reviewed-edition";
 export const PWRP71_SCOPE_GUIDANCE_VERSION = "pwrp71-episode-context-guidance-v3";
 export const PWRP71_SCOPE_CONSTRUCTION_GUIDANCE = {
   version: PWRP71_SCOPE_GUIDANCE_VERSION,

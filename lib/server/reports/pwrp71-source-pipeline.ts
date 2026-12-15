@@ -285,24 +285,26 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     if (!judged.ok) return judged;
     if (judged.value.verdict === "accept") {
       const original = { ok: true, artifact: annotated.value, receipt: judged.value } as const;
-      const corrections = (judged.value.review.issues as JsonObject[]).filter(row => row.disposition === "correction").length
-        + (judged.value.review.passage_edit ? 1 : 0);
-      if (repairs === semanticRevisionLimit || corrections === 0) return original;
+      const proposal = judged.value.review.proposed_manuscript;
+      if (repairs === semanticRevisionLimit || typeof proposal !== "string" || proposal.trim() === manuscript.value.trim()) return original;
+      const parsed = parseSourceManuscript(proposal);
+      if (!parsed.ok) {
+        await options.onDiagnostics?.("source_review", judged.attemptId, parsed.issues);
+        return original;
+      }
 
-      // One alternative within the existing budget. A failed local validation can
-      // discard the alternative, but cannot hide source, privacy or provider errors.
+      // A reviewer can propose prose but can only approve the manuscript it received.
+      // The proposal's actual author is this review attempt. Rebuild its annotation
+      // and require a separate comparative judgment before it can replace anything.
       const discard = (failed: Failure) => failed.code.endsWith("_validation_failed") && !terminalValidationIssues(failed.issues)
         ? original : failed;
       await options.onAcceptedOriginal?.(structuredClone({ artifact: original.artifact, receipt: original.receipt }));
-      await options.onRepair?.(judged.attemptId, "manuscript", corrections, "accepted_correction");
-      const repair = sourceRepairBrief(judged.value.review, annotated.value, canonicalSource);
-      const revised = await write({ previous_manuscript: manuscript.value, repair }, "semantic_repair");
-      if (!revised.ok) return discard(revised);
-      if (revised.value === manuscript.value) return original;
-      const candidate = await annotate(revised, {}, "initial");
+      const { problems } = sourceRepairBrief(judged.value.review, annotated.value, canonicalSource);
+      await options.onRepair?.(judged.attemptId, "manuscript", Math.max(1, problems.length), "accepted_correction");
+      const candidate = await annotate({ ok: true, value: proposal, attemptId: judged.attemptId }, {}, "initial");
       if (!candidate.ok) return discard(candidate);
       const compared = await review(candidate.value, "review_after_repair", {
-        original_manuscript: manuscript.value, problems: repair.problems,
+        original_manuscript: manuscript.value, problems,
       });
       if (!compared.ok) return discard(compared);
       if (compared.value.verdict === "invalid_input") return failure("source_invalid", "The reviewer found an invalid source.", reviewerProblems(compared.value));

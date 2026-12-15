@@ -22,7 +22,7 @@ export const sourceUsage: OpenRouterUsage = {
   totalTokens: 2, costMicros: 0, currency: "USD", model: "offline/mock",
 };
 export const manuscript = "# A reported moment\n\n## Room to pause\n\nThis portrait calls the response Pause.\n";
-export const sourceAcceptance: JsonObject = { passage_edit: null, verdict: "accept", revision_target: "none", issues: [], summary: "A deterministic source contract fixture.",
+export const sourceAcceptance: JsonObject = { proposed_manuscript: null, verdict: "accept", revision_target: "none", issues: [], summary: "A deterministic source contract fixture.",
   quality_assessment: { source_fidelity: "adequate", richness: "adequate", prose: "adequate" } };
 export type SourceFixture = Awaited<ReturnType<typeof sourceFixture>>;
 export type Row = Record<string, any>;

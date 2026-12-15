@@ -5,12 +5,11 @@ import { generateCanonicalReport } from "../../lib/server/reports/generator.ts";
 import { validateSourceReview } from "../../lib/server/reports/pwrp71-source-review.ts";
 import { manuscript, sourceAcceptance, sourceFixture, sourceOptions, sourceResponse, sourceUsage } from "./helpers/pwrp71-source-fixture.ts";
 
-const accepted = { ...sourceAcceptance, passage_edit: { anchor_ids: ["paragraph-1"],
-  alternative: "You can call this response Pause.", reader_gain: "The reader can decide whether the name fits." } };
+const accepted = { ...sourceAcceptance, proposed_manuscript: manuscript.replace("This portrait calls", "We can call") };
 
 for (const [step, kind, stop] of [
   [4, "refusal", true], [4, "provider_error", false], [5, "invalid_json", false],
-  [6, "network", false], [4, "protocol", false], [4, "cost_cap_exceeded", false], [4, "generation_error", true],
+  [5, "network", false], [4, "protocol", false], [4, "cost_cap_exceeded", false], [4, "generation_error", true],
 ] as const) {
   test(`optional failure at call ${step} preserves approval for inspection and stops on ${kind}`, async () => {
     const input = await sourceFixture();
@@ -24,9 +23,8 @@ for (const [step, kind, stop] of [
           if (kind === "cost_cap_exceeded") return { ok: true, output: {}, usage: { ...sourceUsage, costMicros: 1_000_001 }, finishReason: "stop" };
           return { ok: false, kind, message: "No candidate.", usage: sourceUsage };
         }
-        const output = calls === 3 ? accepted : calls === 4
-          ? { manuscript: manuscript.replace("This portrait calls", "We can call") }
-          : sourceResponse(input, request);
+        const output = calls === 3 ? accepted : calls === 5
+          ? { ...sourceAcceptance, preferred_version: "revision" } : sourceResponse(input, request);
         return { ok: true, output, usage: sourceUsage, finishReason: "stop" };
       },
     };
@@ -54,5 +52,30 @@ test("a transport failure before acceptance retains its normal retry policy and 
   }));
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.failure.retryable, true);
+  assert.equal(result.acceptedOriginal, undefined);
+});
+
+test("a mandatory manuscript repair refusal has no approved original", async () => {
+  const input = await sourceFixture("IFS");
+  let calls = 0;
+  const result = await generateCanonicalReport(sourceOptions(input, {
+    async generate(request) {
+      calls++;
+      if (calls === 4) return { ok: false, kind: "refusal", message: "No candidate.", usage: sourceUsage };
+      const output = calls === 3 ? {
+        ...sourceAcceptance, proposed_manuscript: manuscript.replace("This portrait calls", "We can call"),
+        verdict: "revise", revision_target: "manuscript",
+        quality_assessment: { source_fidelity: "revise", richness: "adequate", prose: "adequate" },
+        issues: [{ id: "issue-1", disposition: "blocking", category: "fidelity", owner: "manuscript",
+          anchor_ids: ["paragraph-1"], evidence_ids: [input.observationId],
+          problem: "The label's attribution needs correction.", reader_impact: "The reader may misattribute the name.",
+          requested_change: "Present the label as a portrait device." }],
+      } : sourceResponse(input, request);
+      return { ok: true, output, usage: sourceUsage, finishReason: "stop" };
+    },
+  }, { stopOnUnsuccessfulProviderResponse: true }));
+  assert.equal(calls, 4);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.failure.code, "refusal");
   assert.equal(result.acceptedOriginal, undefined);
 });

@@ -15,7 +15,7 @@ let invocationOrdinal = 0;
 let generationOrdinal = 0;
 
 export const acceptedSourceReview = (): JsonObject => ({
-  passage_edit: null, verdict: "accept", revision_target: "none", issues: [],
+  proposed_manuscript: null, verdict: "accept", revision_target: "none", issues: [],
   quality_assessment: { source_fidelity: "adequate", richness: "adequate", prose: "adequate" },
   summary: "Deterministic transport fixture; not an independent semantic judgment.",
 });

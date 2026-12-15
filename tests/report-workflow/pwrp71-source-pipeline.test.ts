@@ -15,7 +15,7 @@ const annotation = {
     support_basis: ["direct_report"], rationale: "A direct answer about that moment.", remaining_uncertainty: [] }],
   name_registry: [label], relationships: [], exile_assessments: [], passage_links: [{ anchor_id: "paragraph-1", claim_ids: ["claim-1"] }],
 };
-const accepted = { passage_edit: null, verdict: "accept", revision_target: "none", issues: [], summary: "Ready.", quality_assessment: { source_fidelity: "adequate", richness: "adequate", prose: "adequate" } };
+const accepted = { proposed_manuscript: null, verdict: "accept", revision_target: "none", issues: [], summary: "Ready.", quality_assessment: { source_fidelity: "adequate", richness: "adequate", prose: "adequate" } };
 const problem = { id: "issue-1", disposition: "blocking", category: "fidelity", owner: "manuscript", anchor_ids: ["paragraph-1"], evidence_ids: ["obs-1"],
   problem: "The wording attributes the label to the person.", reader_impact: "It changes who coined the label.", requested_change: "Present it as a portrait label." };
 const reviseManuscript = { ...accepted, verdict: "revise", revision_target: "manuscript", issues: [problem], quality_assessment: { ...accepted.quality_assessment, source_fidelity: "revise" } };
@@ -282,6 +282,28 @@ test("review format correction preserves criticism on the unchanged candidate", 
   assert.ok(diagnostics.at(-1)?.includes("review_correction_cannot_accept"));
   const repaired = await execute([{ manuscript: original }, annotation, bad, reviseManuscript, { manuscript: revised }, annotation, accepted]);
   assert.equal(repaired.result.ok, true, JSON.stringify(repaired.result));
+});
+
+test("review format correction cannot add, remove or change a proposed manuscript", async () => {
+  const proposal = revised.replace("We can call this", "This portrait calls this");
+  for (const [before, after] of [[null, proposal], [proposal, null], [proposal, proposal + "\nChanged."]] as const) {
+    const bad = { ...reviseManuscript, proposed_manuscript: before, issues: [{ ...problem, anchor_ids: ["unknown"] }] };
+    const { result, calls, diagnostics } = await execute([
+      { manuscript: original }, annotation, bad, { ...reviseManuscript, proposed_manuscript: after },
+    ]);
+    assert.equal(result.ok, false);
+    assert.equal(calls.length, 4);
+    assert.ok(diagnostics.at(-1)?.includes("review_proposal_changed"));
+  }
+  for (const proposalValue of [null, proposal]) {
+    const bad = { ...reviseManuscript, proposed_manuscript: proposalValue, issues: [{ ...problem, anchor_ids: ["unknown"] }] };
+    const { result, calls } = await execute([
+      { manuscript: original }, annotation, bad, { ...reviseManuscript, proposed_manuscript: proposalValue },
+      { manuscript: revised }, annotation, accepted,
+    ]);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(calls.length, 7);
+  }
 });
 
 test("annotation correction uses the same manuscript and provider-safe labels", async () => {

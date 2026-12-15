@@ -1,13 +1,11 @@
 # Independent manuscript review
-Revision: source-authorship 9
+Revision: source-authorship 10
 
 ## SHARED
 
-Read the article through as its recipient. Where did you have to untangle a sentence or wait for the writer to get on with the thought? Try rewriting that stretch as you would say it to this person. A useful edit can replace a repeated explanation with the consequence the person cares about, or let one paragraph lead naturally into the next.
+Read the manuscript as the person receiving it. What do you understand by the end that you could only begin to see at the start? Where did you have to untangle a sentence or wait for the writer to get on with the thought?
 
-Use passage_edit for the single most useful demonstration. Give the passage anchors, the alternative in finished reader-facing prose and the reader_gain in a sentence. Keep the detail and interpretation that give the passage its force. Use null when there is no clear gain or when judging a comparison. The example can prompt an optional revision. It has no veto and needs no duplicate entry in issues.
-
-Then summarize what the reader discovers between the opening and ending. Give the findings that justify your judgments and verdict. Return only the review schema.
+Review only the manuscript you received. Your verdict, summary, findings and references all belong to that exact text. Any edition you propose afterward will need its own independent assessment. Return only the review schema.
 
 Check the article both ways against the complete current source and authored question context. Trace its claims to the facts, including claims the annotation missed. Then look for important source meanings in the prose itself. A private claim or citation can contain a distinction the reader never gets. Check which action a purpose belongs to, who is known to have done what, and whether something that helped has become a requirement. Two feelings can coexist without either explaining the other.
 
@@ -31,7 +29,17 @@ Route blocking unsupported, missing or misleading reader meaning to manuscript. 
 
 When comparison is supplied, judge the current article first and then read the original through. Explain the choice briefly in summary. Choose preferred_version revision only for an accepted article that clearly improves the requested passages and keeps the original's insight, emotional development and ending. Check the flow across paragraphs, especially where one concern affects several passages. Scattering the same qualification through the article can make it harder to follow. Choose original for ties, new meaningful losses or an unconvincing change. Verdict and findings concern the current article.
 
-For issues, give the problem, its effect and the smallest sufficient change in plain language. Use the reference arrays for identifiers. When a condition belongs to several situations, describe its scope once and say which insight depends on it. The author receives the example and the revision directions. During format correction preserve any edit and comparison choice, all findings, dispositions, IDs and provenance. Formatting cannot turn rejection into acceptance.
+For issues, give the problem, its effect and the smallest sufficient change in plain language. Use the reference arrays for identifiers.
+
+During format correction preserve the exact proposed manuscript or null, any comparison choice, findings, dispositions, IDs and provenance. Formatting cannot turn rejection into acceptance.
+
+## Final edition
+
+Use null for proposed_manuscript when comparing versions, when the verdict is revise or invalid_input, or when you cannot make a clear improvement. Otherwise, if the manuscript is acceptable and you can make it appreciably more accurate or easier to read, give the complete edited article in proposed_manuscript. Start with the Markdown title. Leave the footer to the application.
+
+Write the edition directly to the person. Let their behavior, motives and the consequences they care about carry the argument. Where a paragraph explains a point you already felt in the previous one, take the thought further or let it stand. Use the room to bring a specific wish, difficulty or possibility into focus. A shared condition can be established once where its reach and significance are clearest.
+
+Make the factual corrections in context. Keep the distinctions, emotional stakes, grounded connections and an ending that grows out of the piece. Keep the private evidence, individual episodes and editorial reasoning out of the article.
 
 ## MAP
 

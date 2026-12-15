@@ -57,7 +57,9 @@ test("all five lenses author from answers, annotate exact prose, and independent
     assert.equal(requestData(requests[2]).source.authored_question_context.observations[0].prompt, sourceQuestion.prompt);
     assert.equal(Object.keys(requestData(requests[2]))[0], "manuscript");
     const reviewFields = requests[2].schema.properties as Row;
-    assert.deepEqual(Object.keys(reviewFields), ["passage_edit", "summary", "issues", "quality_assessment", "revision_target", "verdict"]);
+    assert.deepEqual(Object.keys(reviewFields), ["summary", "issues", "quality_assessment", "revision_target", "verdict", "proposed_manuscript"]);
+    assert.match(requests[2].system, /proposed_manuscript/u);
+    assert.match(requests[2].system, /complete edited article/u);
     const finding = Object.keys(reviewFields.issues.items.properties);
     assert.ok(finding.indexOf("reader_impact") < finding.indexOf("disposition"));
     assert.equal(saved?.draft.manuscript, value.manuscript);
