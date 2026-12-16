@@ -15,7 +15,7 @@ Usage:
   npm run reports:qualify:pwrp71 -- live --diagnostic-only --representative --fixture-set route-replays-v5 --profiles C01 --reports ALL --max-call-cost-micros 500000 --aggregate-cost-cap-micros 15000000
   npm run reports:qualify:pwrp71 -- offline --fixture-set route-replays-v6 --profiles P01,P02 --reports ALL --aggregate-cost-cap-micros 500000
   npm run reports:qualify:pwrp71 -- live --diagnostic-only --fixture-set route-replays-v6 --profiles C01,C02 --reports IFS --max-call-cost-micros 115000 --aggregate-cost-cap-micros 500000 --routing-evidence route-qualification.json
-  npm run reports:qualify:pwrp71 -- resume <run-id> --diagnostic-only
+  npm run reports:qualify:pwrp71 -- resume <run-id> --diagnostic-only --max-call-cost-micros <original-call-limit> --aggregate-cost-cap-micros <original-run-limit>
   npm run reports:qualify:pwrp71 -- status <run-id>
   npm run reports:qualify:pwrp71 -- review-package <run-id>
   npm run reports:qualify:pwrp71 -- semantic-digest <semantic-review-evidence.json>

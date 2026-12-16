@@ -104,6 +104,37 @@ test("label presence tolerates apostrophe typography while preserving authored b
   }
 });
 
+test("a private descriptive endpoint can paraphrase a passage carrying its support and relationship", async () => {
+  for (const lens of lenses) {
+    const value = await sourceFixture(lens);
+    const authored = sourceAnnotation(value) as Row;
+    authored.claims.push({ ...authored.claims[0], id: "I1", kind: "supported_interpretation", constructs: [],
+      direct_evidence_ids: [], depends_on_claim_ids: ["C1"], support_basis: ["model_formulation"],
+      text: "A pause can leave time to prepare." });
+    authored.name_registry.push({ ...authored.name_registry[0], name_id: "N2", name: "getting ready",
+      supporting_claim_ids: ["C1", "I1"] });
+    authored.relationships.push({ id: "Rel1", from_name_id: "N1", to_name_id: "N2", relation: "reinforces", claim_ids: ["I1"] });
+    authored.passage_links[0].claim_ids.push("I1");
+    const text = manuscript.trimEnd() + " That can give you time to prepare.\n";
+    const accepted = compile(value, authored, text);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted.issues));
+    if (accepted.ok) {
+      assert.equal(accepted.value.draft.manuscript, text);
+      assert.deepEqual(accepted.value.draft.relationships, authored.relationships);
+      assert.deepEqual(accepted.value.draft.name_registry, authored.name_registry);
+    }
+    const detached = structuredClone(authored);
+    detached.passage_links[0].claim_ids = ["C1"];
+    assert.ok(compile(value, detached, text).issues.some(i => i.code === "annotation_label"));
+    const unsupported = structuredClone(authored);
+    unsupported.name_registry[1].supporting_claim_ids = ["missing"];
+    assert.equal(compile(value, unsupported, text).ok, false);
+    const unrelated = structuredClone(authored);
+    unrelated.relationships = [];
+    assert.ok(compile(value, unrelated, text).issues.some(i => i.code === "annotation_label"));
+  }
+});
+
 test("label presence keeps literal punctuation and Unicode token boundaries", async () => {
   const value = await sourceFixture("MAP");
   for (const [label, prose, present] of [
@@ -216,12 +247,14 @@ test("current artifact and review validation reject stale label rules even after
   assert.notEqual(staleRules,annotationRulesDigest(value.reportSource,"PV"));
   const stale = structuredClone(artifact) as Row;
   stale.source_annotation.binding.annotation_rules_sha256 = staleRules;
-  const {content_sha256:_annotationDigest,...annotationPayload} = stale.source_annotation;
+  const annotationPayload = { ...stale.source_annotation };
+  delete annotationPayload.content_sha256;
   stale.source_annotation.content_sha256 = digest(annotationPayload);
   stale.draft.source_annotation_sha256 = stale.source_annotation.content_sha256;
   stale.report_id = "pwrp71_"+digest({report_release:stale.draft.report_release,release_id:stale.draft.release_id,snapshot_id:stale.draft.snapshot_id,
     report_type:stale.draft.report_type,evidence_sha256:stale.draft.evidence_sha256,draft:stale.draft}).slice(0,28);
-  const {digests:_artifactDigests,...artifactPayload} = stale;
+  const artifactPayload = { ...stale };
+  delete artifactPayload.digests;
   stale.digests = {...stale.digests,artifact_sha256:digest(artifactPayload)};
   const checked = validateCurrentPwrp71Artifact({...input,value:stale});
   assert.equal(checked.ok,false);

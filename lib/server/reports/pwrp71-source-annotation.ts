@@ -166,8 +166,8 @@ export function sourceAnnotationAuthoringSchema(formulationSchema: JsonObject, p
   else sequenceReferences.maxItems = 0;
   // Keep the generation grammar aligned with modeled_role_as_report validation.
   // Full object branches retain every authored constraint and are disjoint on kind.
-  const claim = fields.claims.items as Record<string, any>;
-  const claimProperties = claim.properties as Record<string, any>;
+  const claim = fields.claims.items as Row;
+  const claimProperties = claim.properties as Row;
   const kindValues = claimProperties.kind?.enum;
   const constructValues = claimProperties.constructs?.items?.enum;
   if (!Array.isArray(kindValues) || !kindValues.includes("reported")
@@ -265,8 +265,19 @@ function projectAnnotationGraph(compiled: Row, authored: Row): Row {
   return { ...graph, relationships };
 }
 
-// An inherited layer title can support a comparison without naming anything in
-// this article. Only omit an unused description after checking its provenance.
+// A private endpoint describes one side of an interpretation. Its passage must
+// already carry the evidence for that side and for the relationship. Public
+// identities and names inherited by Synthesis retain their literal checks.
+function isAnchoredDescription(graph: Row, name: Row, reportType: ReportType): boolean {
+  if (!DESCRIPTIVE_LABEL_REPORT_TYPES.includes(reportType) || name.role !== "descriptive_pattern" ||
+      name.entity_kind === "ifs_part" || !name.supporting_claim_ids.length) return false;
+  const relations = rows(graph.relationships).filter(row => row.from_name_id === name.name_id || row.to_name_id === name.name_id);
+  if (!relations.length) return false;
+  const paragraphs = rows(graph.passage_links).filter(link => link.anchor_id.startsWith("paragraph-"));
+  return relations.every(relation => relation.claim_ids.length > 0 &&
+    paragraphs.some(link => [...name.supporting_claim_ids, ...relation.claim_ids].every(id => link.claim_ids.includes(id))));
+}
+
 function manuscriptNameRegistry(graph: Row, manuscript: string, reportType: ReportType, layers: AcceptedSourceLayers, issues: ValidationIssue[]): Row[] {
   const inherited = new Set(reportType === "SYNTHESIS" ? inheritedNames(layers).map(name => name.name_id) : []);
   const referenced = new Set([
@@ -278,6 +289,7 @@ function manuscriptNameRegistry(graph: Row, manuscript: string, reportType: Repo
     const label = labelMatchText(String(name.name).trim()).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const labelToken = new RegExp(`(?:^|[^\\p{L}\\p{N}_])${label}(?=$|[^\\p{L}\\p{N}_])`, "iu");
     if (label && labelToken.test(readerText)) return true;
+    if (label && isAnchoredDescription(graph, name, reportType)) return true;
     if (label && inherited.has(name.name_id) && name.role === "descriptive_pattern"
       && name.entity_kind !== "ifs_part" && !referenced.has(name.name_id)) return false;
     issues.push(issue("annotation_label", `$.name_registry[${index}].name`, "Use a label the author actually used in the current manuscript."));

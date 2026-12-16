@@ -2,6 +2,14 @@
 
 ## Live generation and delivery — 15 December 2026
 
+22:13 Eastern. All 782 tests passed including non-IFS endpoint and signed callback regressions. The live IFS call is correcting an Exile decision with no registered part. Keep that safeguard. Next release contains the validator fix and CLI checkpoint improvements. Check the production callback by digest only. No additional send, API trial or Docker command.
+
+22:10 Eastern. Independent docker_check confirmed that a pending Docker CLI and an unresponsive status query do not establish a callback failure. Keep those sessions separate, no Docker restart. Local annotation checks, actual journal compilation, TypeScript and focused lint passed. Next run the full suite on this change set and deploy the validator fix with a narrowly scoped signed test receipt lookup. Live cost is still on the one original run.
+
+22:09 Eastern. Local replay of MAP attempt 5 still rejects unknown support. Attempt 6 passes unchanged with the same source and packet after allowing private endpoints only when the paragraph links both their support and the complete relationship. All 31 focused annotation tests passed. A digest-only callback query test passed. Two local Docker invocations are pending with no output for more than 60 seconds, including docker ps. Previously the same isolated network passed integration. Pause further Docker attempts for a read-only diagnosis. The live journal remains active.
+
+22:04 Eastern. Vercel dashboard confirms 1/1 Ready in iad1, expected image and actual worker stdout with activated=false, missing=[]. Daemon blocker resolved. Resend send-only key and two dashboard search field failures prevent callback lookup there. Stop UI query retries. Use a read-only exact message digest match during any necessary next production release. Inbox receipt and isolated webhook race already verified. Trial continues with IFS. Address the Mapping label only if every warrant is anchored and identity checks remain intact.
+
 22:02 Eastern. The later daemon snapshot was empty. Moving to the dashboard instance view as diagnosed, no repeated empty log polling. The updated application suite passed 780/780. Live trial finished Mapping in six calls at $0.113869, still rejecting a private descriptive label whose pronoun differs from the prose. IFS started. Inspect graph rules before deciding how to replay the same journal. Do not alter raw receipts or restart the active run.
 
 22:01 Eastern. Independent daemon_start_diagnosis agrees preview/build success does not prove startup. Checked code and official logs support. Readiness is logged after preflight, then at five-minute intervals. One bounded later daemon-only query is appropriate. If empty, switch to instance status or a positive startup signal and stop repeating log snapshots.
