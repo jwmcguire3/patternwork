@@ -35,6 +35,7 @@ export interface SourceAuthoredReportOptions {
   readonly precisionCorrection?: SourcePrecisionCorrectionSeed;
   readonly privacyIdentityContext?: ProviderPrivacyIdentityContext;
   readonly call: (stage: SourceStage, data: JsonObject, mode: SourceCallMode) => Promise<SourceResponse>;
+  readonly recordedAnnotationCorrection?: (attemptId: string) => readonly ValidationIssue[] | undefined;
   readonly onAnnotation?: (artifact: Pwrp71ReportArtifact, attemptId: string) => SideEffect;
   readonly onReview?: (receipt: Pwrp71StructuralReviewReceipt, attemptId: string) => SideEffect;
   readonly onAcceptedOriginal?: (original: AcceptedSourceOriginal) => SideEffect;
@@ -176,7 +177,8 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     if (!first.ok) return first;
     const checked = input.validate(first.value);
     await options.onDiagnostics?.(input.stage, first.attemptId, structuredClone(checked.issues));
-    if (checked.ok) return { ok: true, value: checked.value, attemptId: first.attemptId };
+    const recorded = input.stage === "annotation" ? options.recordedAnnotationCorrection?.(first.attemptId) : undefined;
+    if (checked.ok && !recorded?.length) return { ok: true, value: checked.value, attemptId: first.attemptId };
     if (input.stage === "source_review" && first.value.raw.verdict === "invalid_input") {
       return failure("source_invalid", "The reviewer found an invalid source.", checked.issues);
     }
@@ -184,7 +186,9 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     const correction = await dispatch(input.stage, {
       ...input.data,
       format_correction: {
-        validation_issues: checked.issues.map(({ code, path, message }) => ({ code, path, message })),
+        // Replay the exact original request through the journal fingerprint check.
+        // Both outputs still pass through the current privacy and validation rules.
+        validation_issues: (recorded ?? checked.issues).map(({ code, path, message }) => ({ code, path, message })),
         previous_output: first.value.providerSafe,
       },
     }, "format_correction");

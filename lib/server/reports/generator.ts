@@ -1,7 +1,7 @@
 import { type PresentationEnvelope } from './pwrp71-presentation.ts';
 import { initialReportStage } from './pwrp71-authoring.ts';
 import { buildSourceAnswerRecord } from './pwrp71-source-record.ts';
-import { SOURCE_MANUSCRIPT_SCHEMA, sourceAnnotationAuthoringSchema } from './pwrp71-source-annotation.ts';
+import { SOURCE_MANUSCRIPT_SCHEMA, sourceAnnotationAuthoringSchema, type SourceManuscriptAnchor } from './pwrp71-source-annotation.ts';
 import { sourceReviewAuthoringSchema } from './pwrp71-source-review.ts';
 import { sourceStagePrompt } from "./pwrp71-source-prompts.ts";
 import { runSourceAuthoredReport, type AcceptedSourceOriginal } from './pwrp71-source-pipeline.ts';
@@ -86,7 +86,9 @@ export interface GenerateCanonicalReportOptions {
   readonly reportType: ReportType;
   readonly input: JsonObject;
   readonly packets: readonly JsonObject[];
-  readonly provider: OpenRouterTransport;
+  readonly provider: OpenRouterTransport & {
+    recordedAnnotationCorrection?(attemptId: string): readonly ValidationIssue[] | undefined;
+  };
   /** Local-only identity values used by the egress guard; never included in request data. */
   readonly privacyIdentityContext?: ProviderPrivacyIdentityContext;
   readonly invocationKey: string;
@@ -333,12 +335,13 @@ export async function generateCanonicalReport(options: GenerateCanonicalReportOp
         precisionCorrection: options.sourcePrecisionCorrection,
         privacyIdentityContext: options.privacyIdentityContext,
         canonicalSource: analystSource(answerInput) as JsonObject,
+        recordedAnnotationCorrection: id => options.provider.recordedAnnotationCorrection?.(id),
         call: async (stage, data, mode) => {
           const phase = stage === 'source_review'
             ? mode === 'format_correction' ? 'review_retry' : mode === 'review_after_repair' ? 'review_after_repair' : 'review'
             : mode === 'initial' ? 'initial' : 'repair';
           const schema = stage === 'manuscript' ? SOURCE_MANUSCRIPT_SCHEMA
-            : stage === 'annotation' ? sourceAnnotationAuthoringSchema(pwrp71.source.schemas.reportFormulation as JsonObject, pwrp71.packet, options.reportType, data.anchors as any, acceptedLayers)
+            : stage === 'annotation' ? sourceAnnotationAuthoringSchema(pwrp71.source.schemas.reportFormulation as JsonObject, pwrp71.packet, options.reportType, data.anchors as SourceManuscriptAnchor[], acceptedLayers)
             : sourceReviewAuthoringSchema(options.reportType, Boolean(data.comparison));
           const response = await call(config.pinnedTier, phase, {
             system: sourceStagePrompt(pwrp71.source, options.reportType,

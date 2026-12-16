@@ -22,7 +22,7 @@ const reviseManuscript = { ...accepted, verdict: "revise", revision_target: "man
 const reviseAnnotation = { ...accepted, verdict: "revise", revision_target: "annotation", issues: [{ ...problem, category: "annotation", owner: "annotation",
   problem: "The graph misattributes the label.", reader_impact: "Later reporting could repeat the mistake.", requested_change: "Correct the attribution." }] };
 
-async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: unknown } = {}) {
+async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: unknown; recordedCorrection?: boolean } = {}) {
   const loaded = await loadPwrp71SourcePackage();
   const source = Object.hasOwn(settings, "semanticRevisionLimit") ? {
     ...loaded, policy: {...loaded.policy, source_pipeline: {
@@ -48,6 +48,8 @@ async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: u
   const repairs: {id: string; target: string; count: number}[] = [];
   const result = await runSourceAuthoredReport({ reportType: "IFS", packet, source, canonicalSource, sourceRecord,
     privacyIdentityContext: { respondentNames: ["Private Surname"] },
+    recordedAnnotationCorrection: id => settings.recordedCorrection && id === "attempt-2"
+      ? [{ code: "historical", path: "$.claims", message: "Original issue." }] : undefined,
     call: async (stage, data, mode) => {
       calls.push({ stage, data: structuredClone(data), mode });
       const attemptId = `attempt-${calls.length}`;
@@ -64,6 +66,21 @@ async function execute(outputs: unknown[], settings: { semanticRevisionLimit?: u
   });
   return { result, calls, saved, canonicalSource, sourceRecord, diagnostics, repairs };
 }
+
+test("a newly admissible original never displaces the corrected annotation the reviewer saw", async () => {
+  const corrected = structuredClone(annotation);
+  corrected.claims[0].rationale = "Previously corrected claim.";
+  const replay = await execute([{ manuscript: original }, annotation, corrected, accepted], { recordedCorrection: true });
+  assert.equal(replay.result.ok, true);
+  assert.deepEqual(replay.saved, ["annotation:attempt-3", "accept:attempt-4"]);
+  assert.deepEqual((replay.calls[2].data.format_correction as JsonObject).validation_issues,
+    [{ code: "historical", path: "$.claims", message: "Original issue." }]);
+  const reviewed = (replay.calls[3].data.annotation as JsonObject).claims as JsonObject[];
+  assert.equal(reviewed[0].rationale, corrected.claims[0].rationale);
+  const rejected = await execute([{ manuscript: original }, annotation, { ...corrected, claims: [] }], { recordedCorrection: true });
+  assert.equal(rejected.result.ok, false);
+  assert.deepEqual(rejected.saved, []);
+});
 
 test("private occurrence references do not cause an extra annotation repair", async () => {
   const privateAnnotation = structuredClone(annotation);

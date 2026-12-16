@@ -129,6 +129,32 @@ test("a restart reuses paid calls and logs only changes to their validation or r
   });
 });
 
+test("restart preserves paid annotation correction routing and checks the exact request", async () => {
+  await withStore(async store => {
+    const schema = "patternwork_ifs_pwrp71_annotation_1";
+    const first = requestFor("initial", schema, 2);
+    const correction = requestFor("repair", schema, 3);
+    const issues = [{ code: "lens_conflation", path: "$.name_registry", message: "Correct the annotation." }];
+    const previous = harness(store);
+    await previous.transport.generate(first);
+    await store.recordGenerationEvent({ type: "source_stage_validation", attemptId: first.idempotencyKey,
+      reportType: "IFS", stage: "annotation", issues });
+    const interrupted = harness(store);
+    await interrupted.transport.generate(first);
+    assert.equal(interrupted.transport.recordedAnnotationCorrection(first.idempotencyKey), undefined);
+    await previous.transport.generate(correction);
+    await store.recordGenerationEvent({ type: "source_stage_validation", attemptId: first.idempotencyKey,
+      reportType: "IFS", stage: "annotation", issues: [] });
+    const restart = harness(store);
+    await restart.transport.generate(first);
+    assert.deepEqual(restart.transport.recordedAnnotationCorrection(first.idempotencyKey), issues);
+    await restart.transport.generate(correction);
+    await assert.rejects(restart.transport.generate({ ...correction, prompt: "Different correction." }), /no longer matches/u);
+    assert.equal(restart.requests.length, 0);
+    assert.equal((await store.list()).length, 2);
+  });
+});
+
 test("candidate stage admission rejects retired schemas/phases and altered model or run pins before dispatch", async () => {
   await withStore(async (store) => {
     const { transport, requests } = harness(store);

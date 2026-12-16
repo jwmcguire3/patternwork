@@ -569,6 +569,26 @@ export class JournaledPwrp71Transport implements OpenRouterTransport {
   private readonly onRequest?: (request: OpenRouterGenerationRequest, wireRequest: OpenRouterGenerationRequest) => void | Promise<void>;
   private readonly onResult?: (request: OpenRouterGenerationRequest, result: OpenRouterGenerationResult) => void | Promise<void>;
   private readonly onProgress?: (request: OpenRouterGenerationRequest, progress: OpenRouterProgress) => void | Promise<void>;
+  private readonly replayedCorrections = new Map<string, readonly ValidationIssue[]>();
+
+  /** Keep an already recorded correction on the replay path. A later validator
+   * may admit the first annotation, but the reviewer saw the corrected one. */
+  recordedAnnotationCorrection(attemptId: string): readonly ValidationIssue[] | undefined {
+    return this.replayedCorrections.get(attemptId);
+  }
+
+  private async rememberCorrection(record: QualificationAttemptRecord): Promise<void> {
+    const prior = record.sourceStageDiagnostics?.[0];
+    if (prior?.stage !== "annotation" || !prior.issues.length) return;
+    const key = /^(.*):(?:initial|repair):([^:]+):attempt-(\d+)$/u.exec(record.attemptId);
+    if (!key) return;
+    const next = await this.store.get(`${key[1]}:repair:${key[2]}:attempt-${Number(key[3]) + 1}`);
+    if (!next || next.request.schemaName !== record.request.schemaName) return;
+    if (next.status !== "completed" || !next.providerResult) {
+      throw new QualificationAttemptError("attempt_uncertain", "The recorded annotation correction is unresolved.");
+    }
+    this.replayedCorrections.set(record.attemptId, structuredClone(prior.issues));
+  }
 
   async generate(request: OpenRouterGenerationRequest, localIdentityContext?: ProviderPrivacyIdentityContext, observer?: OpenRouterProgressObserver): Promise<OpenRouterGenerationResult> {
     const identityContext = mergeProviderPrivacyIdentityContexts(this.privacyIdentityContext, localIdentityContext);
@@ -613,6 +633,7 @@ export class JournaledPwrp71Transport implements OpenRouterTransport {
     if (begun.reused) {
       const result = structuredClone(begun.record.providerResult!);
       validateProviderResult(request, result, begun.record);
+      await this.rememberCorrection(begun.record);
       await this.onResult?.(request, result);
       return result;
     }

@@ -18,6 +18,24 @@ const request: OpenRouterGenerationRequest = {
   idempotencyKey: "stable-request-key",
 };
 
+test("numbered editorial references cannot hide real addresses or other identity data", () => {
+  const text = "Paragraph 4 already describes the felt drive and pushing the need away.";
+  const check = (value: string, otherIdentityTokens: string[] = []) => assertProviderRequestPrivacy(
+    { ...request, prompt: JSON.stringify({ requested_change: value }) },
+    { identityContext: { ...REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT, otherIdentityTokens } },
+  );
+  assert.doesNotThrow(() => check(text));
+  assert.doesNotThrow(() => check("Paragraph 12 explains how the usual way of coping works."));
+  assert.throws(() => check(text, ["paragraph 4"]));
+  for (const unsafe of [
+    "4 Willow Drive", "paragraph 4 Willow Drive", "Paragraph 4 describes the address 24 Example Way",
+    "123%20Maple%20Street", "contact@example.test", "555-013-1234", "123-45-6789",
+  ]) {
+    assert.throws(() => check(text + " " + unsafe));
+    assert.throws(() => check(unsafe + " " + text));
+  }
+});
+
 function testClient(options: ConstructorParameters<typeof OpenRouterClient>[0] = {}): OpenRouterClient {
   return new OpenRouterClient({ apiKey: "test", privacyIdentityContext: REVIEWED_IDENTITY_FREE_FIXTURE_CONTEXT, ...options });
 }

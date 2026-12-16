@@ -6,7 +6,7 @@ import {
   assertNoRespondentFullNameInPwrp71ModelInput,
   isRespondentNameFieldKey,
 } from "../reports/content-boundary.ts";
-import { containsAccountIdentifier } from "../reports/privacy-patterns.ts";
+import { containsAccountIdentifier, containsStreetAddress } from "../reports/privacy-patterns.ts";
 
 export interface ProviderRequestPrivacyOptions {
   readonly identityContext?: ProviderPrivacyIdentityContext;
@@ -29,7 +29,7 @@ const OPAQUE_PROVIDER_ID_KEYS = new Set([
 const SESSION_ID = /^(?:SES-[ABC]|SESSION-[a-f0-9]{24}|pwas_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/iu;
 const SNAPSHOT_ID = /^(?:SNP-PWQE3-FIXTURE-[ABC]|SN[a-f0-9]{20}|pwsn_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|dev-[a-f0-9]{32}-[12]|qualification-P0[1-9]-(?:mapping|deepening)|pwrp71-(?:P0[1-9]|C(?:0[1-9]|1[0-6]))-[a-f0-9]{16}|fictional-(?:P0[1-9]|C(?:0[1-9]|1[0-6]))-(?:mapping|deepening)|snapshot-(?:[a-z]|[0-9]{1,6})|pwsn_pipeline|local-snapshot)$/iu;
 const SHA256_ID = /^[a-f0-9]{64}$/u;
-const DIRECT_PII = /(?:\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|(?:^|\s)\+\d(?:[\s().-]*\d){7,14}(?:\s|$)|\b\d{3}-\d{2}-\d{4}\b|(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}|\b\d{1,6}\s+[\p{L}0-9.'-]+(?:\s+[\p{L}0-9.'-]+){0,5}\s+(?:street|st|road|rd|avenue|ave|boulevard|blvd|lane|ln|drive|dr|way|court|ct)\b)/iu;
+const DIRECT_PII = /(?:\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|(?:^|\s)\+\d(?:[\s().-]*\d){7,14}(?:\s|$)|\b\d{3}-\d{2}-\d{4}\b|(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})/iu;
 
 export class ProviderRequestPrivacyError extends Error {
   constructor() {
@@ -119,6 +119,7 @@ function containsKnownIdentity(value: string, context: ProviderPrivacyIdentityCo
 
 function assertSafeString(value: string, path: string, identityContext?: ProviderPrivacyIdentityContext): void {
   if (decodedStringVariants(value).some((candidate) => DIRECT_PII.test(candidate)
+    || containsStreetAddress(candidate)
     || containsAccountIdentifier(candidate)
     || containsKnownIdentity(candidate, identityContext))) {
     throw new ProviderRequestPrivacyError();
