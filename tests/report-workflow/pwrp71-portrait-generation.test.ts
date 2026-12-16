@@ -272,7 +272,7 @@ test("review format correction preserves the located criticism and repair owners
   assert.equal(authors, 2);
 });
 
-test("an unnamed theme can cite a need without creating IFS parts in a descriptive report", async () => {
+test("a descriptive theme can cite a need and carry a label without creating IFS parts", async () => {
   const theme = {
     candidate_id: "need", decision: "theme", name_id: null, affect_claim_ids: ["claim-1"], exclusion_claim_ids: ["claim-1"],
     protector_name_ids: [], relationship_claim_ids: [], alternative_account: "Time may have been short.",
@@ -281,6 +281,13 @@ test("an unnamed theme can cite a need without creating IFS parts in a descripti
   for (const reportType of ["MAP", "PV", "ATT"] as const) {
     for (const decision of ["theme", "omit"]) {
       assert.deepEqual(sourceGraphLensIssues({ exile_assessments: [{ ...theme, decision }] }, reportType, {}), []);
+    }
+    const title = { name_id: "title", name: "Room to Pause", entity_kind: "descriptive_pattern", role: "descriptive_pattern" };
+    const namedTheme = { exile_assessments: [{ ...theme, name_id: title.name_id }] };
+    assert.deepEqual(sourceGraphLensIssues({ ...namedTheme, name_registry: [title] }, reportType, {}), []);
+    for (const change of [{ role: "vulnerable_part" }, { entity_kind: "ifs_part" }]) {
+      const issues = sourceGraphLensIssues({ ...namedTheme, name_registry: [{ ...title, ...change }] }, reportType, {});
+      assert.deepEqual(issues.map(row => row.code), ["lens_conflation"]);
     }
     for (const change of [{ name_id: "named" }, { decision: "earned_exile" }, { decision: "vulnerable_part" },
       { protector_name_ids: ["named"] }, { relationship_claim_ids: ["claim-1"] }]) {

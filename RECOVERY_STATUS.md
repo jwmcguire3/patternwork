@@ -2,6 +2,10 @@
 
 ## Live generation and delivery — 15 December 2026
 
+16 December 00:02 Eastern. Original call 27 now compiles against the identical manuscript and packet. Tests reject foreign names, IFS entities, IFS roles and protective relationships. 793/793 tests, typechecking and focused lint passed. The live resume continues on its own original code until exit.
+
+16 December 00:01 Eastern. State reviewer identified a real causal overreach, and call 26 rewrote the article. Call 27 tagged its literal title as a descriptive theme (no part, protector or relationship), which still hit the lens guard because a title has a name ID. Align the check with entity kinds and roles, retain exact name and evidence validation. Current call 28 is the built-in correction. USD 0.755938 total. Production still 9e03bdc, preview c9c0718 ready.
+
 23:49 Eastern. 793/793 tests, TypeScript and lint passed. All nine IFS requests matched the existing journal offline. Corrected, fully located feedback reaches one remaining ordinary revision without creating either an acceptance or an extra slot. Negative controls reject altered IDs, passages, categories, dispositions or missing evidence. State review is progressing. No unknown charges.
 
 23:46 Eastern. Resume 1 calls 23–24 both request the same nine nonblocking edits to the revised IFS article. Call 23 transposed a pair of characters in one observation ID twice. Call 24 supplies current references, but replaces the proposal, rewrites criticism and again requests revision under accept. Neither can approve the manuscript. The last ordinary repair slot is available. Use only a whole, independently reference-checked feedback set for the same issue IDs, owners, categories, dispositions and passages. Never guess an observation, edit a receipt or replace criticism with a pass. Call 25 is State review. Production 9e03bdc is READY on the domain. No setup failure or unknown cost.
