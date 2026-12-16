@@ -2,6 +2,10 @@
 
 ## Live generation and delivery — 15 December 2026
 
+23:27 Eastern. The source reviewer contract requires an adequate rating on acceptance, preserves criticism, and makes nonblocking suggestions optional. An independent read confirmed the mismatch. The grade-only path now requires two explicit acceptances and unchanged nonblocking findings, evidence, proposal, summary and all other fields. A substantive change still cannot approve the text. Where a normal revision slot remains, the original valid corrections can reach a new writer and independent review. No extra slots. Mapping replay matched 8/8 requests and reached the proposed edition's annotation. 792 tests, lint and TypeScript passed. Trial call 22 is IFS annotation. USD 0.556938 reported.
+
+23:24 Eastern. Resume 1 reused the six Mapping calls and reached a new review. Calls 19 and 20 both say accept and preserve all five nonblocking corrections, passage/evidence references, summary and proposed revision exactly. Only the dimension ratings changed. This differs from IFS, whose corrected response rewrote its criticism. Audit against the blocking-issue policy before deciding the route. IFS is on a manuscript revision, with USD 0.528906 reported total. No parallel live process.
+
 23:17 Eastern. Future restarts now write running and remove the obsolete final digest while preserving previous results and caps. Three selected-source tests, TypeScript and scoped lint passed. Running trial continues without file edits.
 
 23:16 Eastern. Resume 1 is active on call 19, Mapping review, using 6aefc68. The original USD 0.489343 remains charged. The checkpoint still shows the prior failed status and old completion digest before the first resumed result. Correct future resume reporting and test a restart with an existing journal. Do not edit live files.

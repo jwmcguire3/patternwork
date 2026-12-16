@@ -205,7 +205,7 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
     // A contradictory acceptance cannot yield a receipt. If the findings themselves
     // validated, keep the original corrections for a fresh manuscript and review.
     const conflict = "review_accept_with_criticism";
-    if (input.stage === "source_review" && input.mode === "initial"
+    if (input.stage === "source_review" && !correctionSeed && !("comparison" in input.data)
       && checked.issues.length === 1 && checked.issues[0].code === conflict
       && correction.value.raw.verdict === "accept"
       && (corrected.ok || (corrected.issues.length === 1 && corrected.issues[0].code === conflict))
@@ -327,7 +327,9 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
       if (compared.value.verdict !== "accept" || compared.value.review.preferred_version !== "revision") return original;
       return { ok: true, artifact: candidate.value, receipt: compared.value };
     }
-    if (!judged.ok && !judged.manuscriptRepair) return judged;
+    if (!judged.ok && (!judged.manuscriptRepair || repairs === semanticRevisionLimit)) {
+      return failure(judged.code, judged.message, judged.issues);
+    }
     const decision = judged.ok ? judged.value.review : judged.manuscriptRepair!.raw;
     const problems = reviewProblems(decision, judged.ok ? "blocking" : "correction");
     if (decision.verdict === "invalid_input") return failure("source_invalid", "The reviewer found an invalid source.", problems);

@@ -78,6 +78,26 @@ test("IFS review receipt binds to the exact manuscript, draft, annotation and ev
   assert.equal(validatePwrp71Review({ ...input, artifact: forged, value }).ok, false);
 });
 
+test("only the grades may change when reconciling an explicit acceptance with corrections", async () => {
+  const finding = { ...criticism, disposition: "correction" };
+  const after = { ...acceptance, issues: [finding], proposed_manuscript: "Exact edition" };
+  const before = { ...after, quality_assessment: revision.quality_assessment };
+  const input = await fixture();
+  const artifact = compile(input);
+  const check = (raw: JsonObject) => validatePwrp71Review({ ...input, artifact, value: preparePwrp71Review(raw, artifact, input.packet, input.source) });
+  assert.equal(check(before).ok, false);
+  assert.equal(check(after).ok, true);
+  assert.deepEqual(sourceReviewCorrectionIssues(before, after), []);
+  for (const changed of [
+    { ...after, issues: [] }, { ...after, issues: [{ ...finding, evidence_ids: [] }] },
+    { ...after, issues: [{ ...finding, problem: "Different." }] },
+    { ...after, summary: "Different." }, { ...after, proposed_manuscript: "Different." },
+    { ...after, issues: [{ ...finding, disposition: "precision_note" }] },
+  ]) assert.ok(sourceReviewCorrectionIssues(before, changed).some(row => row.code === "review_correction_cannot_accept"));
+  assert.ok(sourceReviewCorrectionIssues(revision, after).some(row => row.code === "review_correction_cannot_accept"));
+  assert.ok(sourceReviewCorrectionIssues({ ...before, issues: [] }, { ...after, issues: [] }).length);
+});
+
 test("review requires real locations and preserves criticism through formatting correction", async () => {
   const input = await fixture();
   const artifact = compile(input);

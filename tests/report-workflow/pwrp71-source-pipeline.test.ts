@@ -325,6 +325,27 @@ test("a contradictory acceptance can supply original corrections but cannot appr
   }
 });
 
+test("after a repair an exact grade correction preserves the accepted article unless the new edition wins", async () => {
+  const proposed = revised.replace("We can call", "You might call");
+  const initial = { ...conflicted, proposed_manuscript: proposed };
+  const consistent = { ...initial, quality_assessment: accepted.quality_assessment };
+  const { result, saved, calls } = await execute([{ manuscript: original }, annotation, reviseManuscript,
+    { manuscript: revised }, annotation, initial, consistent, annotation, { ...accepted, preferred_version: "original" }]);
+  assert.equal(result.ok && result.artifact.draft.manuscript, revised);
+  assert.deepEqual(saved, ["annotation:attempt-2", "revise:attempt-3", "annotation:attempt-5", "accept:attempt-7", "annotation:attempt-8", "accept:attempt-9"]);
+  assert.equal(calls[8].data.manuscript, proposed);
+  assert.equal((calls[8].data.comparison as JsonObject).original_manuscript, revised);
+});
+
+test("substantively changed criticism gets only the remaining ordinary revision slot", async () => {
+  const final = revised.replace("We can call", "You might call");
+  const { result, repairs, saved } = await execute([{ manuscript: original }, annotation, reviseManuscript,
+    { manuscript: revised }, annotation, conflicted, accepted, { manuscript: final }, annotation, accepted]);
+  assert.equal(result.ok && result.artifact.draft.manuscript, final);
+  assert.deepEqual(repairs.map(row => row.id), ["attempt-3", "attempt-6"]);
+  assert.deepEqual(saved.filter(row => row.startsWith("accept:")), ["accept:attempt-10"]);
+});
+
 test("a conflicted judgment cannot rescue invalid input, missing evidence, or exhausted repairs", async () => {
   const broken = { ...conflicted, issues: [{ ...problem, disposition: "correction", evidence_ids: ["stale"] }] };
   for (const [outputs, code, count] of [

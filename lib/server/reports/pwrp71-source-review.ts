@@ -254,6 +254,15 @@ export function sourceReviewCorrectionIssues(previous: JsonObject, next: JsonObj
   const byId = new Map(nextIssues.map(row => [row.id, row]));
   const priorQuality = object(previous.quality_assessment);
   const nextQuality = object(next.quality_assessment);
+  // The reviewer can align the grades with its own explicit acceptance. It
+  // must return adequate grades itself and preserve every other field, including
+  // all nonblocking edits, evidence, comparison, summary and proposed prose.
+  if (previous.verdict === "accept" && previous.revision_target === "none"
+    && priorIssues.some(row => row.disposition === "correction")
+    && priorIssues.every(row => row.disposition === "correction" || row.disposition === "precision_note")
+    && priorQuality && Object.keys(priorQuality).length === DIMENSIONS.length
+    && DIMENSIONS.every(key => (priorQuality[key] === "revise" || priorQuality[key] === "adequate") && nextQuality?.[key] === "adequate")
+    && digest({ ...previous, quality_assessment: nextQuality }) === digest(next)) return [];
   const lostCriticism = (path: string) => issue("review_criticism_lost", path, "Preserve the original substantive criticism during review format correction.");
   if ((typeof previous.proposed_manuscript === "string" || previous.proposed_manuscript === null)
     && previous.proposed_manuscript !== next.proposed_manuscript) {
