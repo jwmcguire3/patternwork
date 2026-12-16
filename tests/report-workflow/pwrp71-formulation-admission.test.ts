@@ -107,6 +107,28 @@ test("source stage diagnostics persist without a false repair decision or privat
   });
 });
 
+test("a restart reuses paid calls and logs only changes to their validation or repair decisions", async () => {
+  await withStore(async store => {
+    const { transport, requests } = harness(store);
+    const request = requestFor("review", "patternwork_ifs_pwrp71_source_review_1", 1);
+    const validation = { type: "source_stage_validation", attemptId: request.idempotencyKey, reportType: "IFS", stage: "source_review" } as const;
+    const decision = { type: "repair_decision", triggerAttemptId: request.idempotencyKey, reportType: "IFS", reason: "review_revise" } as const;
+    const issues = [{code: "review_accept_with_criticism", path: "$.quality_assessment", message: "Contradiction."}];
+    for (let i = 0; i < 2; i++) {
+      await transport.generate(request);
+      await store.recordGenerationEvent({ ...validation, issues });
+      await store.recordGenerationEvent({ ...decision, issueCount: 2 });
+    }
+    await store.recordGenerationEvent({ ...validation, issues: [] });
+    await store.recordGenerationEvent({ ...decision, issueCount: 1 });
+    const rows = await store.list();
+    assert.equal(requests.length, 1);
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0].sourceStageDiagnostics?.map(row => row.issues), [issues, []]);
+    assert.deepEqual(rows[0].repairDecisions?.map(row => row.issueCount), [2, 1]);
+  });
+});
+
 test("candidate stage admission rejects retired schemas/phases and altered model or run pins before dispatch", async () => {
   await withStore(async (store) => {
     const { transport, requests } = harness(store);

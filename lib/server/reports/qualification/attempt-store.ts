@@ -215,6 +215,13 @@ function isReportDevCandidateAdmission(
 export type AttemptJournalMutation<T> = (attempts: readonly QualificationAttemptRecord[], openingCostMicros: number) => {
   readonly next: readonly QualificationAttemptRecord[]; readonly value: T;
 };
+// A worker restart can replay a completed call. Keep changed local diagnostics
+// (e.g. a corrected validator), without counting the same decision twice.
+function appendChange<T>(history: readonly T[] = [], value: T): readonly T[] {
+  return history.length && sha256Canonical(history.at(-1)) === sha256Canonical(value)
+    ? history : [...history, structuredClone(value)];
+}
+
 /** Shared admission, accounting and receipt transitions for durable journal backends. */
 export abstract class QualificationAttemptStoreBase {
   protected abstract readAttempts(): Promise<readonly QualificationAttemptRecord[]>;
@@ -382,7 +389,7 @@ export abstract class QualificationAttemptStoreBase {
       const record = attempts.find((attempt) => attempt.attemptId === attemptId);
       if (!record) throw new QualificationAttemptError("resume_conflict", `Generation evidence references missing provider attempt ${attemptId}.`);
       const nextRecord: QualificationAttemptRecord = event.type === 'source_stage_validation'
-        ? {...record, sourceStageDiagnostics: [...(record.sourceStageDiagnostics ?? []), {stage: event.stage, issues: structuredClone(event.issues)}]}
+        ? {...record, sourceStageDiagnostics: appendChange(record.sourceStageDiagnostics, {stage: event.stage, issues: event.issues})}
         : event.type === 'source_annotation_saved'
         ? {...record, sourceAnnotationReceipt: {annotationSha256: event.annotationSha256}}
         : event.type === 'boundary_admission'
@@ -401,7 +408,7 @@ export abstract class QualificationAttemptStoreBase {
               ? { ...record, formulationDiagnostics: [...(record.formulationDiagnostics ?? []), structuredClone(event.diagnostics)] }
               : event.type === "formulation_saved"
                 ? { ...record, formulationReceipt: { formulationSha256: event.formulationSha256, analysisSha256: event.analysisSha256 } }
-                : { ...record, repairDecisions: [...(record.repairDecisions ?? []), { reason: event.reason, issueCount: event.issueCount }] };
+                : { ...record, repairDecisions: appendChange(record.repairDecisions, { reason: event.reason, issueCount: event.issueCount }) };
       return { next: attempts.map((attempt) => attempt.attemptId === attemptId ? nextRecord : attempt), value: undefined };
     });
   }

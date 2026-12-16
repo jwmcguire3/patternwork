@@ -284,6 +284,49 @@ test("review format correction preserves criticism on the unchanged candidate", 
   assert.equal(repaired.result.ok, true, JSON.stringify(repaired.result));
 });
 
+const conflicted = {
+  ...accepted, proposed_manuscript: "Never copy this proposal into the article.",
+  issues: [{ ...problem, disposition: "correction" }, { ...problem, id: "note", disposition: "precision_note" }],
+  quality_assessment: reviseManuscript.quality_assessment,
+};
+
+test("a contradictory acceptance can supply original corrections but cannot approve a report", async () => {
+  for (const second of [accepted, conflicted]) {
+    const { result, saved, diagnostics, repairs, calls } = await execute([
+      { manuscript: original }, annotation, conflicted, second, { manuscript: revised }, annotation, accepted,
+    ], { semanticRevisionLimit: 1 });
+    assert.deepEqual(diagnostics[2], ["review_accept_with_criticism"]);
+    assert.ok(diagnostics[3].includes("review_correction_cannot_accept"));
+    assert.deepEqual(repairs, [{ id: "attempt-3", target: "manuscript", count: 1 }]);
+    assert.deepEqual(saved, ["annotation:attempt-2", "annotation:attempt-6", "accept:attempt-7"]);
+    assert.deepEqual(calls.map(call => call.mode), ["initial", "initial", "initial", "format_correction", "semantic_repair", "initial", "review_after_repair"]);
+    assert.equal(calls[4].data.previous_manuscript, original);
+    const brief = (calls[4].data.repair as JsonObject).problems as JsonObject[];
+    assert.deepEqual(brief.map(row => row.problem), [problem.problem]);
+    assert.doesNotMatch(JSON.stringify(calls[4].data), /Never copy/u);
+    assert.equal(result.ok && result.artifact.draft.manuscript, revised);
+  }
+});
+
+test("a conflicted judgment cannot rescue invalid input, missing evidence, or exhausted repairs", async () => {
+  const broken = { ...conflicted, issues: [{ ...problem, disposition: "correction", evidence_ids: ["stale"] }] };
+  for (const [outputs, code, count] of [
+    [[broken, accepted], "source_review_validation_failed", 0],
+    [[conflicted, broken], "source_review_validation_failed", 0],
+    [[conflicted, { verdict: "invalid_input" }], "source_invalid", 0],
+    [[{ ...conflicted, issues: [conflicted.issues[1]] }, accepted], "source_review_validation_failed", 0],
+    [[conflicted, accepted, { manuscript: original }], "manuscript_unchanged", 1],
+    [[conflicted, accepted, { manuscript: revised }, annotation, reviseManuscript], "semantic_repair_limit", 1],
+    [[conflicted, accepted, { manuscript: revised }, annotation, conflicted, accepted], "source_review_validation_failed", 1],
+  ] as const) {
+    const { result, saved, repairs } = await execute([{ manuscript: original }, annotation, ...outputs], { semanticRevisionLimit: 1 });
+    assert.equal(!result.ok && result.code, code);
+    assert.equal("manuscriptRepair" in result, false);
+    assert.equal(repairs.length, count);
+    assert.ok(!saved.some(entry => entry.startsWith("accept:")));
+  }
+});
+
 test("review format correction cannot add, remove or change a proposed manuscript", async () => {
   const proposal = revised.replace("We can call this", "This portrait calls this");
   for (const [before, after] of [[null, proposal], [proposal, null], [proposal, proposal + "\nChanged."]] as const) {

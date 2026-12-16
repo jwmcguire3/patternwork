@@ -2,6 +2,20 @@
 
 ## Live generation and delivery — 15 December 2026
 
+22:42 Eastern. Full suite passed 785/785. The live State first annotation mixed in IFS roles. Automatic correction is in progress at call 14. Reported cost USD 0.337512. Continue the same process and journal.
+
+22:40 Eastern. Both fixes replayed in memory with networking disabled against the original run. All six Mapping and five IFS request fingerprints matched. The next calls would be Mapping review and IFS manuscript repair with eight findings from the original review. All 24 targeted tests passed. TypeScript and scoped lint passed. Preserve all prior provider results and any changed validation evidence. Duplicate replay events no longer double-count the same repair. The independent resume audit confirms completed attempts are reusable under the same run ID and caps. Wait for exit and recheck every usage before resume. No active setup or no-progress streak.
+
+22:36 Eastern. Trial call 13 (state annotation), USD 0.306768 reported. The initial IFS reviewer requested substantive revisions under an accept verdict. Its format correction reworded the original objections, changed the proposal and withdrew the request. The existing preservation check correctly prevented acceptance. Add a bounded path from an otherwise valid contradictory initial review with concrete manuscript corrections to the existing revision attempt, then require new annotation and independent review. Preserve both raw responses and the original budgets. No setup streak.
+
+22:18 Eastern. Production is now 68986ce, including the corrected relationship rule. The dashboard shows 1/1 worker ready on the matching image. The production signed-event lookup confirmed delivery for the authorized test message. This verifies a live synthetic email and callback, not automated release of a customer report. The single live trial is on call 10 (IFS review), with USD 0.201997 reported so far. Mapping still needs normal resume after the active process finishes, using the original attempt store, report set, caps and run ID. Do not start a parallel writer. Final human approval is outstanding.
+
+22:15 Eastern. Docker recovered. Isolated signed-callback query passed both positive and absent receipt controls. No current setup failure. Deploying verified 68986ce to the same production target with read-only callback check for the one authorized message. Previous production SHA 3858b40.
+
+22:15 Eastern. The pending status command recovered and listed the isolated container. Its separate psql count command had a quoting error. Host PDF fallback passed all four deepening mocks. As advised by docker_check, one bounded retry of the original Node callback query against the disposable database is now justified before cleanup. Preview 68986ce is READY.
+
+22:14 Eastern. The optional Docker callback test returned a local Docker Desktop 502 before starting the container. The previous isolated PG suite passed. Leave the user's Docker engine untouched. Use the supported host PDF verification path with a project-local pypdf dependency and existing Poppler tools for live report checks. Worker and application release 68986ce is building in preview. No provider retries or new emails.
+
 22:13 Eastern. All 782 tests passed including non-IFS endpoint and signed callback regressions. The live IFS call is correcting an Exile decision with no registered part. Keep that safeguard. Next release contains the validator fix and CLI checkpoint improvements. Check the production callback by digest only. No additional send, API trial or Docker command.
 
 22:10 Eastern. Independent docker_check confirmed that a pending Docker CLI and an unresponsive status query do not establish a callback failure. Keep those sessions separate, no Docker restart. Local annotation checks, actual journal compilation, TypeScript and focused lint passed. Next run the full suite on this change set and deploy the validator fix with a narrowly scoped signed test receipt lookup. Live cost is still on the one original run.
