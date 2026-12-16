@@ -10,6 +10,8 @@ At 20:59 Eastern the chosen release path is to use the verified Vercel project's
 
 At 21:00 Eastern, 12 offline checks covered valid, missing, unexpected, duplicate and incomplete history and production origin handling. Local execution stopped before any database operation. A dry check found the default Prisma package entry was not the CLI. The published binary entry passed the deploy help check and lint passed. Release command for this deployment only is `npm run build && node scripts/deploy-report-ledger.mjs`. Confirm the final deployment log, commit, domain and public response in Vercel before reporting success. No pending settings retry.
 
+At 21:03 Eastern the first production attempt for `1445d47` compiled, confirmed the production target, then stopped at the history check before any migration. Vercel retained the prior release. The preview passed. One history check failure, zero cycles without progress. Next distinguish connectivity, absent records, and unapplied migrations with schema metadata and error codes only. Keep credentials and customer data out of the logs.
+
 ## Report quality checkpoint — 15 December 2026
 
 The [comparison and remaining issues](docs/ellis-five-report-suite-v148-v150-comparison.md) cover the [five delivered Ellis reports](.report-dev/ellis-report-suite-v150-20261215/Ellis-reports-v150.zip). This package combines V148 Mapping, IFS, State and Attachment with V150 Synthesis from those exact accepted layers. All five were verified against the current product. V148 and V149 each had a failed Synthesis and their drafts have no approval. Preserve them separately. Local work only.
