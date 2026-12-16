@@ -777,7 +777,7 @@ function deterministicMockTransport(input: { readonly source: Pwrp71SourcePackag
   };
 }
 
-function attemptUsage(attempts: readonly QualificationAttemptRecord[]): { reported: number; reserved: number } {
+export function attemptUsage(attempts: readonly QualificationAttemptRecord[]): { reported: number; reserved: number } {
   return {
     reported: attempts.reduce((sum, item) => sum + (item.usageStatus === "reported" ? item.usage?.costMicros ?? 0 : 0), 0),
     reserved: attempts.reduce((sum, item) => sum + (item.status !== "completed" ? item.reservedCostMicros ?? item.locallyEstimatedCostMicros : 0), 0),
@@ -967,7 +967,7 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
     blockers,
     results: [],
   };
-  if (blockers.length) return saveRun(runDirectory, run);
+  if (blockers.length) return saveRun(runDirectory, { ...run, status: "blocked", blockers });
 
   const selectedProvider = input.mode === "offline"
     ? undefined
@@ -975,8 +975,18 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
   if (input.mode === "live" && !(selectedProvider instanceof OpenRouterClient)) {
     throw new Error("Live PWRP 7.1 qualification requires the pinned OpenRouter client so endpoint and one-use budget authorization match the actual dispatch.");
   }
+  // A first report may take much longer than a shell session. Persist the
+  // original source and cost limits before allowing any billable dispatch.
+  if (!existing || run.blockers.length) run = await saveRun(runDirectory, { ...run, status: "running", blockers: [] });
   const priorResults = new Map(run.results.map((result) => [`${result.profileId}:${result.reportType}`, result]));
   const results = [...run.results];
+  const recordResult = (result: Pwrp71QualificationReportResult) => {
+    const key = `${result.profileId}:${result.reportType}`;
+    const index = results.findIndex(item => item.profileId === result.profileId && item.reportType === result.reportType);
+    if (index < 0) results.push(result);
+    else results[index] = result;
+    priorResults.set(key, result);
+  };
   for (const fixture of selectedFixtures) {
     const acceptedDrafts = new Map<ReportType, JsonObject>();
     for (const reportType of reportTypes) {
@@ -986,9 +996,15 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
       const previous = priorResults.get(key);
       if (previous?.status === "accepted" && previous.artifactFile) {
         try {
-          const saved = JSON.parse(await readFile(path.join(runDirectory, previous.artifactFile), "utf8")) as Pwrp71ReportArtifact;
-          acceptedDrafts.set(reportType, saved.draft as unknown as JsonObject);
-          continue;
+          const expectedPath = `reports/${fixture.profileId}_${reportType}.json`;
+          if (previous.artifactFile !== expectedPath) throw new Error("Unexpected saved artifact path.");
+          const saved = JSON.parse(await readFile(path.join(runDirectory, expectedPath), "utf8")) as Pwrp71ReportArtifact;
+          const { digests, ...body } = saved;
+          if (previous.packetSha256 === reportFixture.packetSha256 && previous.artifactSha256 === digests.artifact_sha256 &&
+              sha256Canonical(body) === previous.artifactSha256) {
+            acceptedDrafts.set(reportType, saved.draft as unknown as JsonObject);
+            continue;
+          }
         } catch { /* an incomplete or changed output is regenerated from its cached provider attempts */ }
       }
       if (reportIssues.length) {
@@ -1005,9 +1021,7 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
           validationIssues: reportIssues,
           failure: { code: fixtureSet !== "legacy-v1" ? "route_replay_report_ineligible" : "fixture_packet_invalid", message: `${fixture.profileId} is not eligible for ${reportType} with the selected fixture set.`, issues: reportIssues },
         };
-        const existingIndex = results.findIndex((result) => result.profileId === fixture.profileId && result.reportType === reportType);
-        if (existingIndex >= 0) results[existingIndex] = blocked; else results.push(blocked);
-        priorResults.set(key, blocked);
+        recordResult(blocked);
         run = await saveRun(runDirectory, { ...run, results });
         continue;
       }
@@ -1020,7 +1034,7 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
           requestedModel: policy[reportType].model, reasoningEffort: policy[reportType].reasoningEffort,
           failure: { code: "synthesis_layer_dependency", message: "Synthesis requires accepted same-profile IFS, PV, and ATT outputs.", issues: [] },
         };
-        results.push(blocked); priorResults.set(key, blocked);
+        recordResult(blocked);
         run = await saveRun(runDirectory, { ...run, results });
         continue;
       }
@@ -1036,7 +1050,7 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
           validationIssues: prepared.issues,
           failure: { code: "pwrp71_input_binding", message: "PWRP 7.1 request preparation failed its full source/packet/layer checks.", issues: prepared.issues },
         };
-        results.push(blocked); priorResults.set(key, blocked);
+        recordResult(blocked);
         run = await saveRun(runDirectory, { ...run, results });
         continue;
       }
@@ -1090,9 +1104,7 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
           ...(usage ? { usage } : {}),
           failure: { code: generated.failure.code, message: generated.failure.message, issues: generated.failure.issues },
         };
-        const existingIndex = results.findIndex((result) => result.profileId === fixture.profileId && result.reportType === reportType);
-        if (existingIndex >= 0) results[existingIndex] = failed; else results.push(failed);
-        priorResults.set(key, failed);
+        recordResult(failed);
         run = await saveRun(runDirectory, { ...run, status: "running", results });
         continue;
       }
@@ -1121,9 +1133,7 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
         reviewerReceipts: receipts,
         ...(usage ? { usage } : {}),
       };
-      const existingIndex = results.findIndex((result) => result.profileId === fixture.profileId && result.reportType === reportType);
-      if (existingIndex >= 0) results[existingIndex] = reportResult; else results.push(reportResult);
-      priorResults.set(key, reportResult);
+      recordResult(reportResult);
       acceptedDrafts.set(reportType, artifact.draft as unknown as JsonObject);
       run = await saveRun(runDirectory, { ...run, status: "running", results });
     }

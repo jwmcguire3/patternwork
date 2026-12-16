@@ -12,6 +12,7 @@ import { assertPwrp71ReportActivationReady, PWRP71_SEMANTIC_CASE_SET_SHA256, typ
 import { loadPwrp71SourcePackage, type Pwrp71SourcePackage } from "../pwrp71-source.ts";
 import type { Pwrp71FixturePacket } from "./replay.ts";
 import {
+  attemptUsage,
   loadPwrp71ReviewPackets,
   representativeReplayDigest,
   computePwrp71QualificationRunSha256,
@@ -274,10 +275,22 @@ function approvalBlockers(run: Pwrp71QualificationRun, fixtures: ReviewFixtures)
 
 function attemptQualityIssues(run: Pwrp71QualificationRun, attempts: readonly QualificationAttemptRecord[]): string[] {
   const issues: string[] = [];
+  const usage = attemptUsage(attempts);
+  if (usage.reported !== run.totalReportedCostMicros || usage.reserved !== run.reservedUnknownCostMicros ||
+      run.costCapMicros !== run.aggregateCostCapMicros) issues.push("Run cost or reserved usage differs from the provider journal.");
   const byReport = new Map<string, QualificationAttemptRecord[]>();
   for (const attempt of attempts) {
     const match = attempt.attemptId.match(/^pwrp71-qualification:[^:]+:([^:]+):([^:]+):/u);
-    if (!match) continue;
+    if (!match || !attempt.attemptId.startsWith(`pwrp71-qualification:${run.runId}:`) ||
+        !run.selectedProfiles.includes(match[1]) || !run.selectedReports.includes(match[2] as ReportType)) {
+      issues.push("The journal contains a provider attempt outside this run.");
+      continue;
+    }
+    if (run.mode === "live" && (attempt.maximumCallCostMicros !== run.maxCallCostMicros ||
+        attempt.aggregateCostCapMicros !== run.aggregateCostCapMicros || attempt.billingBasisSha256 !== run.billingBasisSha256 ||
+        !run.maxCallCostMicros || (attempt.usage?.costMicros ?? 0) > run.maxCallCostMicros)) {
+      issues.push(`Attempt ${attempt.attemptId} does not match the approved spending limits.`);
+    }
     const key = `${match[1]}:${match[2]}`;
     byReport.set(key, [...(byReport.get(key) ?? []), attempt]);
     const expectedUsageStatus = run.mode === "offline" ? "mock" : "reported";

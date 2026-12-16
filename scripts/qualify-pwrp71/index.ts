@@ -228,7 +228,12 @@ async function main(): Promise<void> {
   if (args.command === "status") {
     const run = await qualification.readPwrp71QualificationRun(args.runId!, outputRoot);
     const attempts = await qualification.readPwrp71QualificationAttempts(run);
-    process.stdout.write(`${JSON.stringify({ ...run, attempts: attempts.map(({ providerResult, ...record }) => ({ ...record, ...(providerResult ? { providerResultSha256: sha256Canonical(providerResult) } : {}) })) }, null, 2)}\n`);
+    const usage = qualification.attemptUsage(attempts);
+    process.stdout.write(`${JSON.stringify({
+      ...run, totalReportedCostMicros: usage.reported, reservedUnknownCostMicros: usage.reserved,
+      reservedInFlightOrUnknownCostMicros: usage.reserved,
+      attempts: attempts.map(({ providerResult, ...record }) => ({ ...record, ...(providerResult ? { providerResultSha256: sha256Canonical(providerResult) } : {}) })),
+    }, null, 2)}\n`);
     return;
   }
 

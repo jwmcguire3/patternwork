@@ -2,6 +2,14 @@
 
 ## Live generation and delivery — 15 December 2026
 
+22:02 Eastern. The later daemon snapshot was empty. Moving to the dashboard instance view as diagnosed, no repeated empty log polling. The updated application suite passed 780/780. Live trial finished Mapping in six calls at $0.113869, still rejecting a private descriptive label whose pronoun differs from the prose. IFS started. Inspect graph rules before deciding how to replay the same journal. Do not alter raw receipts or restart the active run.
+
+22:01 Eastern. Independent daemon_start_diagnosis agrees preview/build success does not prove startup. Checked code and official logs support. Readiness is logged after preflight, then at five-minute intervals. One bounded later daemon-only query is appropriate. If empty, switch to instance status or a positive startup signal and stop repeating log snapshots.
+
+22:00 Eastern. Production deployed 3858b40 to patternwork.io. The filtered build log confirms the worker migration, registry image and successful deployment. The home, reports and assessment pages returned HTTP 200. Two immediate post-deploy runtime log queries (deployment and production daemon) returned no entries in the first minute. Startup is unconfirmed. Before another check, request an independent read-only diagnosis of the empty logs. Live generation continues on the original journal. Typecheck, lint and the new checkpoint and resume regression passed.
+
+21:56 Eastern. All 779 active tests passed at 3858b40. Pushed the worker, delivery fixes and qualification changes to the active branch. Vercel preview built both web and daemon successfully. Rechecked live alias at 21ece24. Starting the production release of 3858b40 with the one reviewed additive migration. Confirm the deployed build logs, domain and worker startup before reporting. A later local CLI checkpoint improvement is outside this release.
+
 21:51 Eastern. The 314 PWRP tests, targeted lint and TypeScript passed. Representative review now binds the built-in route replay for each layer, checks the applicable authored distinctions and still requires explicit human semantic and model approval. It cannot claim independent full-matrix router parity. The live review caught a conflation in Mapping and requested repair. Three reported calls cost $0.051347 so far. Progressing, no retry trigger.
 
 21:49 Eastern. Resend accepted the single no-copy delivery check. Its send-only API key cannot read status (401), so no status retry is needed. The receiving inbox independently confirmed the exact subject, authorized To recipient and one 3,333-byte PDF. Extracted text matched the offline fictional Mapping sample. No additional send needed. No callback appeared in the initial Vercel traffic summary. This proves live mailbox delivery, not a live customer workflow or a recorded production callback. No active stall.

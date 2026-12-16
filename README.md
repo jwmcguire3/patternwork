@@ -165,7 +165,9 @@ Do not extend these routes for v3.1, expose them as the new architecture, or rem
 
 ## Report workflow and release
 
-[`workflows/pass-report.ts`](workflows/pass-report.ts) is production orchestration. [`lib/server/reports/pipeline.ts`](lib/server/reports/pipeline.ts) is the synchronous/test pipeline; do not mistake it for the deployed durable entry point.
+PWQE 5.1 saves a queued attempt in the same transaction as the completed assessment snapshot. The [worker](scripts/report-worker/index.ts) runs [the pass workflow](workflows/pass-report.ts) outside a web request. PostgreSQL grants one worker a three-minute lease which it refreshes every 30 seconds. The provider journal reuses completed calls and retains the cost reservation for an interrupted call with unknown spend. A released pass retries email separately without regenerating or rebilling the reports.
+
+The production daemon uses [Dockerfile.worker](Dockerfile.worker). Apply the reviewed worker migration before starting it. Run `npm run reports:worker -- --check` in an environment with the production settings and PDF tools to check readiness without claiming work. Inspect the worker's `activated` flag and missing settings for both generation and mail readiness. Monitor [Vercel daemon quotas](https://vercel.com/docs/daemons/limits) because provisioned memory accrues even while the queue is empty.
 
 The workflow validates the snapshot, constructs or loads packets, initializes idempotent runs, calls the model, validates canonical output, records usage, builds synthesis, renders and verifies PDFs, releases the complete set atomically, and delivers email.
 
@@ -230,6 +232,8 @@ Use [`.env.template`](.env.template) as the sanitized variable-name inventory. I
 | `CRON_SECRET` | Bearer secret protecting the retention endpoint. |
 | `OPENROUTER_API_KEY` | OpenRouter credential. This is the exact name used by the app. |
 | `OPENROUTER_MAX_COST_PER_ASSESSMENT_USD` | Positive explicit USD ceiling checked before each report call. Choose a value covering the reviewed pinned routes; never leave it blank in production. |
+| `OPENROUTER_MAX_COST_PER_CALL_USD` | Individual call ceiling in USD. Defaults to 0.50. |
+| `PWRP71_QUALIFICATION_MANIFEST_JSON`, `PWRP71_QUALIFICATION_MANIFEST_SHA256` | Reviewed PWQE 5.1 / PWRP 7.1 activation manifest and the canonical digest printed by its manifest command. |
 | `OPENROUTER_QUALIFICATION_MANIFEST_JSON` | Exact contents of `reviewed-activation-manifest.json` produced after live qualification and human approval. Never invent it. |
 | `OPENROUTER_QUALIFICATION_MANIFEST_SHA256` | Canonical SHA-256 printed by the approval command for that exact manifest. Never use a placeholder or a differently serialized file hash. |
 | `OPENROUTER_APP_URL` | Optional OpenRouter application/referrer URL. |
@@ -258,6 +262,22 @@ npm run reports:retry -- --attempt <attempt-id>
 Successful attempts replay only failed delivery; they do not regenerate released reports.
 
 ## OpenRouter qualification and activation
+
+### Current PWQE 5.1 and PWRP 7.1
+
+Use `npm run reports:qualify:pwrp71 -- --help` for the current commands. Keep the output in ignored `.qualification/pwrp71`. Rehearse all five reports offline before spending.
+
+```bash
+npm run reports:qualify:pwrp71 -- offline --representative --fixture-set route-replays-v5 --profiles C01 --reports ALL --aggregate-cost-cap-micros 15000000 --max-call-cost-micros 500000
+```
+
+For a paid trial, use `live --diagnostic-only` in place of `offline`, give the run a unique `--run-id` and set both caps to the authorized amounts in millionths of a dollar. Use `status <run-id>` to inspect the journal. After an interruption use `resume <run-id> --diagnostic-only` with the same settings. A representative trial reconstructs one fictional person's two stages, verifies the packet used by each report and covers the semantic distinctions applicable to that profile. Full qualification still requires independent routing evidence and all 25 profiles.
+
+Use `review-package <run-id>` and read the five reports, their source links, review receipts, spend and model settings. The reviewer must supply their actual decision, notes and artifact references for each applicable case. Run `semantic-digest` on the completed evidence, then `validate-approval` and `manifest` with the independent approval. Deploy the exact reviewed JSON and canonical digest together to the web app and worker. A representative manifest explicitly records its limited scope. Neither generation nor preparing a review package activates the service.
+
+Verify Resend's signed events at `/api/resend-webhook`. An accepted send, a signed delivery event and a message found in the intended inbox are distinct checks. For a test, use only a designated test inbox, fictional data and no additional recipients.
+
+### Earlier PWQE5 qualification
 
 Runtime generation fails closed unless a reviewed manifest and its deployment-pinned digest validate exactly. The candidate ladder is Luna/low, Luna/medium, Terra/medium, then Sol/high. Mapping, layer, and synthesis routes are pinned independently to the lowest configuration that passes every machine and human gate.
 

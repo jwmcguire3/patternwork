@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -38,6 +39,40 @@ test("a representative replay reconstructs each layer without claiming full qual
     await writeFile(file, JSON.stringify({ ...run, sourcePins: { ...run.sourcePins, routingQualificationSha256: "0".repeat(64) } }));
     const altered = await preparePwrp71PendingReviewPackage(input);
     assert.ok(altered.blockers.some(b => /Representative route replay differs/u.test(b)));
+  });
+});
+
+test("qualification persists its limits before the first call and resumes blocked outputs only once", async () => {
+  await withRoots(async outputRoot => {
+    const settings = {
+      runId: "checkpoint", mode: "offline", fixtureSet: "route-replays-v5", profileIds: ["C01"],
+      reportTypes: ["MAP", "SYNTHESIS"], maxCallCostMicros: 500_000, aggregateCostCapMicros: 1_000_000, outputRoot,
+    } as const;
+    const folder = path.join(outputRoot, settings.runId);
+    const runFile = path.join(folder, "run.json");
+    let sawCheckpoint = false;
+    const run = await runPwrp71Qualification({ ...settings, now() {
+      if (existsSync(runFile) && !existsSync(path.join(folder, "attempts.json"))) {
+        const checkpoint = JSON.parse(readFileSync(runFile, "utf8"));
+        assert.equal(checkpoint.status, "running");
+        assert.equal(checkpoint.maxCallCostMicros, settings.maxCallCostMicros);
+        assert.equal(checkpoint.aggregateCostCapMicros, settings.aggregateCostCapMicros);
+        assert.deepEqual(checkpoint.results, []);
+        sawCheckpoint = true;
+      }
+      return new Date();
+    } });
+    assert.equal(sawCheckpoint, true);
+    assert.deepEqual(run.results.map(r => r.status), ["accepted", "blocked"]);
+    const saved = path.join(folder, run.results[0].artifactFile!);
+    const original = await readFile(saved, "utf8");
+    const altered = JSON.parse(original);
+    altered.draft = { text: "changed after review" };
+    await writeFile(saved, JSON.stringify(altered));
+    const resumed = await runPwrp71Qualification(settings);
+    assert.deepEqual(resumed.results.map(r => r.status), ["accepted", "blocked"]);
+    assert.equal(await readFile(saved, "utf8"), original);
+    await assert.rejects(runPwrp71Qualification({ ...settings, maxCallCostMicros: 600_000 }), /different source, fixture, report, model, or cost-cap pins/u);
   });
 });
 
