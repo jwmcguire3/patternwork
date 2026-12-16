@@ -1,5 +1,15 @@
 # Recovery and integration status
 
+## Patternwork release — 15 December 2026
+
+The user resumed work and requested a push and deployment. At 20:56 Eastern, `f39bf6c` had passed the local production build and was on the existing GitHub branch. Vercel was building its preview. The previous live commit `aed88e6` predates six merges on main including the additive encrypted provider ledger. Check the migration in `docs/report-development.md` before declaring the release ready. Qualifying and activating live report delivery remains separate.
+
+The production settings check first encountered a permission error in the Vercel connection, then the installed CLI denied access to the linked team. Two setup failures, no database operation attempted. The independent review confirmed that development settings cannot identify the production database. No further attempts to read settings. The preview finished for the exact SHA and served HTTP 200 with the Patternwork title at 20:57 Eastern. No stalled work cycles.
+
+At 20:59 Eastern the chosen release path is to use the verified Vercel project's own production database binding, without exporting credentials. Require the production target, correct public origin and existing Patternwork migration history. Only allow the reviewed ledger migration, verify its table, and stop the deployment on any mismatch. Keep this step out of normal builds and previews.
+
+At 21:00 Eastern, 12 offline checks covered valid, missing, unexpected, duplicate and incomplete history and production origin handling. Local execution stopped before any database operation. A dry check found the default Prisma package entry was not the CLI. The published binary entry passed the deploy help check and lint passed. Release command for this deployment only is `npm run build && node scripts/deploy-report-ledger.mjs`. Confirm the final deployment log, commit, domain and public response in Vercel before reporting success. No pending settings retry.
+
 ## Report quality checkpoint — 15 December 2026
 
 The [comparison and remaining issues](docs/ellis-five-report-suite-v148-v150-comparison.md) cover the [five delivered Ellis reports](.report-dev/ellis-report-suite-v150-20261215/Ellis-reports-v150.zip). This package combines V148 Mapping, IFS, State and Attachment with V150 Synthesis from those exact accepted layers. All five were verified against the current product. V148 and V149 each had a failed Synthesis and their drafts have no approval. Preserve them separately. Local work only.
