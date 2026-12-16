@@ -4,7 +4,7 @@ import type { JsonObject } from "../../lib/question-engine/types.ts";
 import type { OpenRouterGenerationRequest } from "../../lib/server/openrouter/types.ts";
 import { generateCanonicalReport } from "../../lib/server/reports/generator.ts";
 import { SOURCE_MANUSCRIPT_SCHEMA } from "../../lib/server/reports/pwrp71-source-annotation.ts";
-import { qualifiedLayerEntity } from "../../lib/server/reports/pwrp71-source-layers.ts";
+import { qualifiedLayerEntity, sourceGraphLensIssues } from "../../lib/server/reports/pwrp71-source-layers.ts";
 import { sourceStagePrompt } from "../../lib/server/reports/pwrp71-source-prompts.ts";
 import { buildPwrp71AuthoredQuestionContext } from "../../lib/server/reports/pwrp71-question-context.ts";
 import { buildSourceAnswerRecord } from "../../lib/server/reports/pwrp71-source-record.ts";
@@ -270,6 +270,41 @@ test("review format correction preserves the located criticism and repair owners
   assert.equal(result.ok, true, result.ok ? undefined : JSON.stringify(result.failure));
   assert.equal(reviews, 3);
   assert.equal(authors, 2);
+});
+
+test("an unnamed theme can cite a need without creating IFS parts in a descriptive report", async () => {
+  const theme = {
+    candidate_id: "need", decision: "theme", name_id: null, affect_claim_ids: ["claim-1"], exclusion_claim_ids: ["claim-1"],
+    protector_name_ids: [], relationship_claim_ids: [], alternative_account: "Time may have been short.",
+    rationale: "There is a need here without enough evidence to name a part.",
+  };
+  for (const reportType of ["MAP", "PV", "ATT"] as const) {
+    for (const decision of ["theme", "omit"]) {
+      assert.deepEqual(sourceGraphLensIssues({ exile_assessments: [{ ...theme, decision }] }, reportType, {}), []);
+    }
+    for (const change of [{ name_id: "named" }, { decision: "earned_exile" }, { decision: "vulnerable_part" },
+      { protector_name_ids: ["named"] }, { relationship_claim_ids: ["claim-1"] }]) {
+      const issues = sourceGraphLensIssues({ exile_assessments: [{ ...theme, ...change }] }, reportType, {});
+      assert.deepEqual(issues.map(row => row.code), ["lens_conflation"]);
+    }
+  }
+  const value = await sourceWorkflowFixture("PV");
+  for (const claimId of ["claim-1", "missing"]) {
+    let reviews = 0;
+    const result = await generateCanonicalReport(sourceGenerationOptions(value, sourceTransport(request => {
+      if (request.schemaName.endsWith("_annotation_2")) {
+        return { ...value.annotation, exile_assessments: [{ ...theme, affect_claim_ids: [claimId] }] };
+      }
+      if (request.schemaName.endsWith("_source_review_2")) reviews++;
+      return sourceStageOutput(value, request);
+    })));
+    assert.equal(result.ok, claimId === "claim-1");
+    assert.equal(reviews, result.ok ? 1 : 0);
+    if (result.ok) {
+      assert.equal((result.value.artifact.draft as JsonObject).manuscript, value.manuscript);
+      assert.doesNotMatch(String(result.value.artifact.report_markdown), /Time may have been short/u);
+    }
+  }
 });
 
 test("non-IFS annotation cannot manufacture an IFS cast", async () => {

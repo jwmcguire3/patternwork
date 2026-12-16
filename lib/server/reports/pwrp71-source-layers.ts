@@ -72,9 +72,15 @@ export function sourceGraphLensIssues(graph: JsonObject, reportType: ReportType,
   const issues: ValidationIssue[] = [];
   const names = rows(graph.name_registry);
   const refs = rows(graph.layer_references);
-  if (reportType !== "IFS" && reportType !== "SYNTHESIS"
-    && (rows(graph.exile_assessments).length || names.some(name => name.entity_kind === "ifs_part"))) {
-    issues.push(issue("lens_conflation", "$.name_registry", "This lens must not manufacture an IFS cast."));
+  if (reportType !== "IFS" && reportType !== "SYNTHESIS") {
+    // A private decision to leave a feeling unnamed can cite the person's
+    // experience. It must not assign a part, protector or protective relationship.
+    const assignsPart = rows(graph.exile_assessments).some(row =>
+      !["theme", "omit"].includes(row.decision) || row.name_id !== null
+      || row.protector_name_ids?.length !== 0 || row.relationship_claim_ids?.length !== 0);
+    if (assignsPart || names.some(name => name.entity_kind === "ifs_part" || name.role !== "descriptive_pattern")) {
+      issues.push(issue("lens_conflation", "$.name_registry", "This lens must not manufacture an IFS cast."));
+    }
   }
   if (reportType !== "SYNTHESIS") {
     if (refs.length) issues.push(issue("unexpected_layers", "$.layer_references", "Only Synthesis consumes layer interpretations."));

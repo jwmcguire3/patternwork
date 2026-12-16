@@ -2,6 +2,12 @@
 
 ## Live generation and delivery — 15 December 2026
 
+22:50 Eastern. Typecheck, scoped lint and 786/786 tests passed. The in-memory replay uses the two original State requests then reaches a fresh independent review. The unneeded validation correction remains in the journal under its original repair key and both its charge and the original charge count. All State calls so far total USD 0.073930. Live trial call 16 is Attachment annotation. Production activation remains gated. No active setup or progress streak.
+
+22:49 Eastern. Both unchanged State annotations (13 and 14) independently compile against the original evidence and source with the private-theme rule. All 11 portrait tests passed. First typecheck pointed to a broad result type in the new assertions. Adjust those assertions as in the fixture tests. Prior formulation code is outside this source-authored path. Affective and exclusion references are checked by the graph validator even when they describe a theme. Keep both attempts and their charges in the journal, including the superseded correction.
+
+22:48 Eastern. Release 51250fc is live, daemon image built and all three public pages returned 200. State attempt 3 repeated the same private theme with no named entity, protector, relationship or IFS cast. Both completed annotations are fully billed. This reached the intended behavior and uncovered a validator error. Allow only private nonpart judgments with no named or protected entity and preserve all graph checks. Verify replay retains costs and authority for both original calls. No setup failure. Attachment is in progress, USD 0.367932 reported.
+
 22:45 Eastern. Pushed 51250fc, preview passed and its production build is in progress. The review template now includes the applicable report references so a human does not have to copy output digests. Judgments default to fail, reviewer and notes stay blank. The three representative review tests, typecheck and lint passed. The old mock directory contained no saved package. Verified the actual template in the isolated mock test. Live call 14 in progress.
 
 22:43 Eastern. Correction to the State observation above. Call 13 contains an unnamed private theme in exile_assessments with no protector or IFS name. The guard flags any row in that field on a non-IFS report. Call 14 is the standard correction. Check its outcome before changing any validation, since journal replay requires the exact prior correction request. All requests so far use openai/gpt-6-luna at max.
