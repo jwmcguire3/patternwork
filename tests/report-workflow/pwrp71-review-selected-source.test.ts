@@ -76,7 +76,18 @@ test("qualification persists its limits before the first call and resumes blocke
     const altered = JSON.parse(original);
     altered.draft = { text: "changed after review" };
     await writeFile(saved, JSON.stringify(altered));
-    const resumed = await runPwrp71Qualification(settings);
+    let sawRestart = false;
+    const resumed = await runPwrp71Qualification({ ...settings, now() {
+      const checkpoint = JSON.parse(readFileSync(runFile, "utf8"));
+      assert.equal(checkpoint.status, "running");
+      assert.equal(checkpoint.qualificationRunSha256, undefined);
+      assert.equal(checkpoint.runFingerprint, run.runFingerprint);
+      assert.equal(checkpoint.results.length, 2);
+      sawRestart = true;
+      return new Date();
+    } });
+    assert.equal(sawRestart, true);
+    assert.match(resumed.qualificationRunSha256!, /^[a-f0-9]{64}$/u);
     assert.deepEqual(resumed.results.map(r => r.status), ["accepted", "blocked"]);
     assert.equal(await readFile(saved, "utf8"), original);
     await assert.rejects(runPwrp71Qualification({ ...settings, maxCallCostMicros: 600_000 }), /different source, fixture, report, model, or cost-cap pins/u);

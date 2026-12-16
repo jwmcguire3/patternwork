@@ -2,6 +2,10 @@
 
 ## Live generation and delivery — 15 December 2026
 
+23:17 Eastern. Future restarts now write running and remove the obsolete final digest while preserving previous results and caps. Three selected-source tests, TypeScript and scoped lint passed. Running trial continues without file edits.
+
+23:16 Eastern. Resume 1 is active on call 19, Mapping review, using 6aefc68. The original USD 0.489343 remains charged. The checkpoint still shows the prior failed status and old completion digest before the first resumed result. Correct future resume reporting and test a restart with an existing journal. Do not edit live files.
+
 23:15 Eastern. 789/789 tests passed, scoped lint and TypeScript clean. Original 18 attempts reconciled, prior process exited and no provider charge outstanding. Resume 1 on patternwork-luna-five-20261215 keeps the same source, Luna Max, profile, USD 0.50 per call and USD 15 aggregate, with USD 0.489343 already spent. Current review corrections and privacy checks apply to every replay. Monitor the existing journal only.
 
 23:13 Eastern. Replayed all 18 completed calls in memory with exact request fingerprints and the unchanged budget. The next stage for each layer is new work. Typecheck passed, scoped lint exposed a pre-existing untyped manuscript anchor cast. Replace it with the exported anchor type and run the suite. This is a lint issue, not a provider failure.

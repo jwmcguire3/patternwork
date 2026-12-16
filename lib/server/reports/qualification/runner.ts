@@ -975,9 +975,9 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
   if (input.mode === "live" && !(selectedProvider instanceof OpenRouterClient)) {
     throw new Error("Live PWRP 7.1 qualification requires the pinned OpenRouter client so endpoint and one-use budget authorization match the actual dispatch.");
   }
-  // A first report may take much longer than a shell session. Persist the
-  // original source and cost limits before allowing any billable dispatch.
-  if (!existing || run.blockers.length) run = await saveRun(runDirectory, { ...run, status: "running", blockers: [] });
+  // A first or resumed call can outlive the shell. Keep the source, original
+  // caps and results, but never present the previous final digest as current.
+  run = await saveRun(runDirectory, { ...run, status: "running", qualificationRunSha256: undefined, blockers: [] });
   const priorResults = new Map(run.results.map((result) => [`${result.profileId}:${result.reportType}`, result]));
   const results = [...run.results];
   const recordResult = (result: Pwrp71QualificationReportResult) => {
