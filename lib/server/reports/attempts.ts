@@ -40,6 +40,7 @@ interface AttemptRecord {
   requestedBy: AttemptRequester;
   workflowRunId?: string | null;
   watchdogRunId?: string | null;
+  workerLeaseId?: string | null;
   status: string;
   retryAudience: ReportRetryAudience;
   heartbeatAt: Date;
@@ -115,6 +116,7 @@ export async function createReportAttemptWithClient(
     snapshotId: string;
     completedPass: 1 | 2;
     requestedBy: AttemptRequester;
+    background?: boolean;
     requestIdempotencyKey?: string;
     now?: Date;
   },
@@ -126,6 +128,7 @@ export async function createReportAttemptWithClient(
       return {
       assessmentSessionId: input.assessmentSessionId, snapshotId: input.snapshotId, completedPass: input.completedPass,
       attemptId: replay.id, attemptNumber: replay.attemptNumber, invocationKey: replay.invocationKey,
+      background: replay.workflowRunId?.startsWith("worker:") ?? false,
       };
     }
   }
@@ -158,8 +161,9 @@ export async function createReportAttemptWithClient(
     requestIdempotencyKey: input.requestIdempotencyKey,
     requestedBy: input.requestedBy,
     heartbeatAt: input.now ?? new Date(),
+    ...(input.background ? { workflowRunId: `worker:${attemptId}`, workerReadyAt: input.now ?? new Date() } : {}),
   } });
-  return { ...invocation, invocationKey };
+  return { ...invocation, invocationKey, ...(input.background ? { background: true } : {}) };
 }
 
 export async function bindAttemptRunIds(input: PassReportWorkflowInput, ids: { workflowRunId?: string; watchdogRunId?: string }): Promise<void> {
@@ -178,7 +182,9 @@ export async function claimReportAttempt(input: PassReportWorkflowInput, now = n
       where: { id: input.attemptId },
       include: { assessmentSnapshot: { include: { reportRuns: { include: { artifact: true } } } } },
     });
-    if (!attempt || !attempt.assessmentSnapshot || attempt.attemptNumber !== input.attemptNumber || attempt.assessmentSnapshot.currentReportAttemptNumber !== input.attemptNumber) {
+    if (!attempt || !attempt.assessmentSnapshot || attempt.attemptNumber !== input.attemptNumber || attempt.assessmentSnapshot.currentReportAttemptNumber !== input.attemptNumber ||
+        (attempt.workerLeaseId ?? null) !== (input.workerLeaseId ?? null) ||
+        (attempt.workflowRunId?.startsWith("worker:") && !input.workerLeaseId)) {
       throw new ReportAttemptError("conflict", "Report attempt is stale.");
     }
     if (isCompleteActiveReportSet(input.completedPass, attempt.assessmentSnapshot.reportRuns ?? [])) return "already_released";
@@ -195,7 +201,7 @@ export async function claimReportAttempt(input: PassReportWorkflowInput, now = n
 export async function heartbeatReportAttempt(input: PassReportWorkflowInput, phase: ReportAttemptPhase, now = new Date()): Promise<void> {
   if (!input.attemptId || !input.attemptNumber) return;
   const updated = await attemptDb.patternworkV31ReportWorkflowAttempt.updateMany({
-    where: { id: input.attemptId, attemptNumber: input.attemptNumber, status: "RUNNING", assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } },
+    where: { id: input.attemptId, attemptNumber: input.attemptNumber, status: "RUNNING", workerLeaseId: input.workerLeaseId ?? null, assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } },
     data: { phase, heartbeatAt: now },
   });
   if (updated.count !== 1) throw new ReportAttemptError("conflict", "Report attempt lost ownership.");
@@ -205,8 +211,8 @@ export async function failReportAttempt(input: PassReportWorkflowInput, failure:
   if (!input.attemptId || !input.attemptNumber) return false;
   return attemptDb.$transaction(async (tx) => {
     const updated = await tx.patternworkV31ReportWorkflowAttempt.updateMany({
-      where: { id: input.attemptId, attemptNumber: input.attemptNumber, status: { in: ["QUEUED", "RUNNING"] }, assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } },
-      data: { status: failure.category === "STALLED" ? "STALLED" : "FAILED", failureCategory: failure.category, retryAudience: failure.retryAudience, failureCode: failure.code, failureMessage: failure.message, finishedAt: now, heartbeatAt: now },
+      where: { id: input.attemptId, attemptNumber: input.attemptNumber, status: { in: ["QUEUED", "RUNNING"] }, workerLeaseId: input.workerLeaseId ?? null, assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } },
+      data: { status: failure.category === "STALLED" ? "STALLED" : "FAILED", failureCategory: failure.category, retryAudience: failure.retryAudience, failureCode: failure.code, failureMessage: failure.message, finishedAt: now, heartbeatAt: now, workerReadyAt: null, workerLeaseId: null },
     });
     if (updated.count !== 1) return false;
     await tx.patternworkV31ReportRun.updateMany({
@@ -279,6 +285,7 @@ export async function createRetryAttempt(input: {
       completedPass: snapshot.completedPass,
       requestedBy: input.requestedBy,
       requestIdempotencyKey: input.requestIdempotencyKey,
+      background: current?.workflowRunId?.startsWith("worker:") ?? false,
       now: input.now,
     });
     return { replay: false, invocation };

@@ -1336,7 +1336,7 @@ async function completePwqe51AssessmentPass(
       expiresAt: input.completedPass === 2 ? null : abandonedRetentionExpiresAt(timestamp), retentionExpiresAt: input.completedPass === 2 ? completedRetentionExpiresAt(timestamp) : abandonedRetentionExpiresAt(timestamp),
     } });
     if (updated.count !== 1) throw new AssessmentError("conflict", "Assessment state has changed.");
-    const workflowInput = await createReportAttemptWithClient(tx as unknown as AttemptTransaction, { snapshotDatabaseId: snapshot.id, assessmentSessionId: sessionId, snapshotId: snapshot.snapshotId, completedPass: input.completedPass, requestedBy: "COMPLETION", now: timestamp });
+    const workflowInput = await createReportAttemptWithClient(tx as unknown as AttemptTransaction, { snapshotDatabaseId: snapshot.id, assessmentSessionId: sessionId, snapshotId: snapshot.snapshotId, completedPass: input.completedPass, requestedBy: "COMPLETION", now: timestamp, background: true });
     const fresh = await tx.patternworkV31AssessmentSession.findUniqueOrThrow({ where: { id: sessionId } });
     return { snapshotId: snapshot.id, workflowInput, state: { state: await pwqe51StateView(tx, fresh, next, keyring) } };
   }, { isolationLevel: "Serializable" });

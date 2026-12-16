@@ -1,0 +1,17 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl poppler-utils fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+COPY prisma/ prisma/
+RUN npm ci --no-audit --no-fund && npm cache clean --force
+COPY tsconfig.json ./
+COPY lib/ lib/
+COPY emails/ emails/
+COPY reporting/ reporting/
+COPY specs/patternwork/question-engine-v5.1/assessment_runtime/ specs/patternwork/question-engine-v5.1/assessment_runtime/
+COPY workflows/ workflows/
+COPY scripts/report-worker/ scripts/report-worker/
+ENV NODE_ENV=production
+USER node
+CMD ["node","--import","tsx","scripts/report-worker/index.ts"]

@@ -61,6 +61,7 @@ interface RunRow {
 }
 
 interface AttemptRow {
+  workerLeaseId?: string | null;
   id: string;
   assessmentSnapshotId: string;
   attemptNumber: number;
@@ -294,7 +295,7 @@ export class PrismaReportWorkflowPersistence implements ReportWorkflowPersistenc
         where: { id: input.attemptId },
         include: { assessmentSnapshot: { select: { currentReportAttemptNumber: true } } },
       });
-      if (!attempt || attempt.status !== "RUNNING" || attempt.attemptNumber !== input.attemptNumber || attempt.assessmentSnapshot.currentReportAttemptNumber !== input.attemptNumber) {
+      if (!attempt || attempt.status !== "RUNNING" || attempt.attemptNumber !== input.attemptNumber || attempt.assessmentSnapshot.currentReportAttemptNumber !== input.attemptNumber || (attempt.workerLeaseId ?? null) !== (input.workerLeaseId ?? null)) {
         throw new Error("stale_report_attempt:Report workflow no longer owns this snapshot.");
       }
       const existing = await tx.patternworkV31ReportRun.findMany({
@@ -325,7 +326,7 @@ export class PrismaReportWorkflowPersistence implements ReportWorkflowPersistenc
   async persistUsage(input: PassReportWorkflowInput, generated: GeneratedCanonicalArtifact): Promise<void> {
     const usage = generated.usage;
     const updated = await reportPrisma.patternworkV31ReportRun.updateMany({
-      where: { reportType: generated.reportType, reportWorkflowAttemptId: input.attemptId, reportWorkflowAttempt: { status: "RUNNING", attemptNumber: input.attemptNumber, assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } } },
+      where: { reportType: generated.reportType, reportWorkflowAttemptId: input.attemptId, reportWorkflowAttempt: { status: "RUNNING", workerLeaseId: input.workerLeaseId ?? null, attemptNumber: input.attemptNumber, assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } } },
       data: {
         provider: "openrouter",
         model: usage.model,
@@ -358,7 +359,7 @@ export class PrismaReportWorkflowPersistence implements ReportWorkflowPersistenc
         where: { id: input.attemptId },
         include: { assessmentSnapshot: { select: { currentReportAttemptNumber: true } } },
       });
-      if (!attempt || attempt.status !== "RUNNING" || attempt.attemptNumber !== input.attemptNumber || attempt.assessmentSnapshot.currentReportAttemptNumber !== input.attemptNumber) throw new Error("stale_report_attempt:Release ownership was lost.");
+      if (!attempt || attempt.status !== "RUNNING" || attempt.attemptNumber !== input.attemptNumber || attempt.assessmentSnapshot.currentReportAttemptNumber !== input.attemptNumber || (attempt.workerLeaseId ?? null) !== (input.workerLeaseId ?? null)) throw new Error("stale_report_attempt:Release ownership was lost.");
       for (const item of generated) {
         const run = await tx.patternworkV31ReportRun.findUnique({ where: { pw31_snapshot_report_type: { assessmentSnapshotId: attempt.assessmentSnapshotId, reportType: item.reportType } } });
         if (!run || run.reportWorkflowAttemptId !== input.attemptId) throw new Error(`Report run ${item.reportType} is missing or stale.`);
@@ -413,7 +414,7 @@ export class PrismaReportWorkflowPersistence implements ReportWorkflowPersistenc
         } });
       }
       const completed = await tx.patternworkV31ReportWorkflowAttempt.updateMany({
-        where: { id: input.attemptId, attemptNumber: input.attemptNumber, status: "RUNNING", assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } },
+        where: { id: input.attemptId, attemptNumber: input.attemptNumber, status: "RUNNING", workerLeaseId: input.workerLeaseId ?? null, assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } },
         data: { status: "SUCCEEDED", phase: "RELEASE", retryAudience: "NONE", failureCategory: null, failureCode: null, failureMessage: null, reportsReleasedAt: new Date(), finishedAt: new Date(), heartbeatAt: new Date() },
       });
       if (completed.count !== 1) throw new Error("stale_report_attempt:Release ownership was lost before commit.");
@@ -424,7 +425,7 @@ export class PrismaReportWorkflowPersistence implements ReportWorkflowPersistenc
     if (reportType && usages.length > 0) {
       const usage = totalUsage(usages);
       await reportPrisma.patternworkV31ReportRun.updateMany({
-        where: { reportType, reportWorkflowAttemptId: input.attemptId },
+        where: { reportType, reportWorkflowAttemptId: input.attemptId, reportWorkflowAttempt: { status: "RUNNING", workerLeaseId: input.workerLeaseId ?? null } },
         data: {
           provider: "openrouter", model: usage.model, attemptCount: usage.attempts,
           providerRequestId: usage.requestId ?? usage.generationId, openRouterGenerationId: usage.generationId,

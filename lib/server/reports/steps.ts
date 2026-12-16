@@ -57,6 +57,14 @@ persistUnexpectedReportFailureStep.maxRetries = 3;
 
 export async function dispatchReportFailureNotificationStep(input: PassReportWorkflowInput): Promise<void> {
   "use step";
+  if (input.workerLeaseId && input.attemptId) {
+    const { prisma } = await import("../../prisma.ts");
+    const failed = await prisma.patternworkV31ReportWorkflowAttempt.findFirst({
+      where: { id: input.attemptId, status: "FAILED", assessmentSnapshot: { currentReportAttemptNumber: input.attemptNumber } },
+      select: { id: true },
+    });
+    if (!failed) return;
+  }
   if (input.attemptId) await dispatchReportAttemptNotification(input.attemptId, "REPORT_FAILED");
 }
 dispatchReportFailureNotificationStep.maxRetries = 3;

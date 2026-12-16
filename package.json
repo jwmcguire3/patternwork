@@ -19,6 +19,7 @@
     "pwqe51:replay:fictional": "tsx scripts/replay-pwqe51-fictional/index.ts",
     "pwqe51:replay:ledger": "tsx scripts/replay-pwqe51-fictional/ledger.ts",
     "reports:preflight": "tsx scripts/report-preflight/index.ts",
+    "reports:worker": "node --import tsx scripts/report-worker/index.ts",
     "reports:retry": "tsx scripts/report-retry/index.ts",
     "pwqe51:parity": "tsx scripts/pwqe51-parity/index.ts",
     "pwqe51:parity:strict": "tsx scripts/pwqe51-parity/index.ts --strict",

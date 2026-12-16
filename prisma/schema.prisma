@@ -317,6 +317,9 @@ model PatternworkV31ReportWorkflowAttempt {
   requestIdempotencyKey String?                             @unique
   workflowRunId         String?                             @unique
   watchdogRunId         String?                             @unique
+  workerReadyAt         DateTime?
+  workerLeaseId         String?
+  workerDeliveryTries   Int                                 @default(0)
   status                PatternworkV31ReportAttemptStatus   @default(QUEUED)
   phase                 PatternworkV31ReportAttemptPhase    @default(ENQUEUE)
   requestedBy           PatternworkV31ReportAttemptRequester
@@ -336,6 +339,7 @@ model PatternworkV31ReportWorkflowAttempt {
   notifications      PatternworkV31Notification[]
 
   @@unique([assessmentSnapshotId, attemptNumber], name: "pw31_snapshot_report_attempt")
+  @@index([workerReadyAt])
   @@index([status, heartbeatAt])
 }
 

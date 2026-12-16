@@ -1,5 +1,15 @@
 # Recovery and integration status
 
+## Live generation and delivery — 15 December 2026
+
+21:40 Eastern. The corrected isolated test reached delivery retry and passed. All seven migrations, claim races, recovery and stale ownership checks passed in the worker image. The 42 customer workflow and provider tests also passed. Fixture failure cleared. No current setup or progress streak. Next verify the representative test and selected-source review. Production remains unchanged.
+
+At 21:36 Eastern the worker image built and all seven migrations passed on isolated PostgreSQL 16. Concurrent claim, expiry and stale lease checks passed. The second synthetic job reused a unique test release tuple and was rejected before testing delivery. Changed the test's release version to a unique value. One fixture failure, no stalled cycles. The user authorized only the specified test inbox, disabled BCC for tests, and Luna Max up to $0.50 per call and $15 total for all five reports. No charge or email yet.
+
+The active goal is a durable production report worker, simpler source-correct qualification and verified email delivery. Commit each verified milestone. At 21:29 Eastern, production was confirmed on `21ece24`. Earlier environment listings failed through both Vercel and the cached CLI. The confirmed diagnosis is that a production-bound process can use its settings without exporting secrets. No further credentials listing planned. The deployment connection works. No current setup or no-progress streak.
+
+Offline C01 on route-replays-v5 accepted five mock outputs but approval reconstructed the legacy packet and rejected all five. The legacy control did not produce those source errors. The original 25-profile qualification lacks a final route receipt. No live approvals inferred. A previous Luna run took 55 minutes with five individual calls over the function limit. Plan to use the existing PostgreSQL report attempt as the queue, a separate worker with Poppler, and a lease renewed during calls. Waiting for the user's budget and test recipient before paid calls or test sends.
+
 ## Patternwork release — 15 December 2026
 
 **Live and verified at 21:12 Eastern.** Vercel deployed `21ece24` from `codex/report-formulation-portrait-fixes` to `patternwork.io`. The production build took 88 seconds. The release applied the two October migrations and verified both tables, columns and migration records. Anonymous requests to `/`, `/reports` and `/assessment` returned HTTP 200 with the expected content. The deployment's first runtime log check over ten minutes returned no error or fatal entries. Both blocker streaks are clear. No retry is pending. This record follows the release and changes no application code.

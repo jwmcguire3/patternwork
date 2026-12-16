@@ -60,7 +60,7 @@ export async function passReportWorkflow(input: PassReportWorkflowInput): Promis
   const reportTypes: readonly ReportType[] = input.completedPass === 1 ? ["MAP"] : ["IFS", "PV", "ATT", "SYNTHESIS"];
   const claim = await claimReportAttemptStep(input);
   if (claim === "already_released") {
-    try { await deliverReleasedReportsStep(input); } catch { /* Released artifacts remain authoritative; delivery owns its failures. */ }
+    if (!input.workerLeaseId) try { await deliverReleasedReportsStep(input); } catch { /* Released artifacts remain authoritative; delivery owns its failures. */ }
     return { status: "already_released", reportTypes };
   }
 
@@ -69,7 +69,7 @@ export async function passReportWorkflow(input: PassReportWorkflowInput): Promis
     const prepared = await prepareReportInputsStep(input);
     const initialized = await initializeReportRunsStep(input, prepared);
     if (initialized.alreadyReleased) {
-      try { await deliverReleasedReportsStep(input); } catch { /* Delivery owns its terminal state. */ }
+      if (!input.workerLeaseId) try { await deliverReleasedReportsStep(input); } catch { /* Delivery owns its terminal state. */ }
       return { status: "already_released", reportTypes };
     }
     await heartbeatReportAttemptStep(input, "GENERATION");
@@ -98,6 +98,7 @@ export async function passReportWorkflow(input: PassReportWorkflowInput): Promis
     await dispatchReportFailureNotificationStep(input);
     throw error;
   }
-  try { await deliverReleasedReportsStep(input); } catch { /* Delivery retry is independent from report readiness. */ }
+  // A leased job handles and retries delivery separately after the atomic release.
+  if (!input.workerLeaseId) try { await deliverReleasedReportsStep(input); } catch { /* Delivery retry is independent from report readiness. */ }
   return { status: "released", reportTypes };
 }

@@ -22,7 +22,7 @@ export function reportGenerationReadiness(result: ReportPreflightResult): Report
 
 export async function runReportPreflight(_workspaceRoot?: string, databaseCheck: () => Promise<void> = async () => {
   await prisma.patternworkV31AssessmentSnapshot.count({ take: 1 });
-  await prisma.patternworkV31ReportWorkflowAttempt.count({ take: 1 });
+  await prisma.patternworkV31ReportWorkflowAttempt.findFirst({ select: { workerReadyAt: true, workerLeaseId: true, workerDeliveryTries: true } });
   await prisma.patternworkV31ReportProviderLedger.count({ take: 1 });
 }): Promise<ReportPreflightResult> {
   const checks: Array<{ name: string; ok: boolean; message: string }> = [];

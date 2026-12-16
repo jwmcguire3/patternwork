@@ -1,4 +1,13 @@
 {
+  "daemons": {
+    "report-worker": {
+      "root": ".",
+      "entrypoint": "Dockerfile.worker",
+      "instances": { "iad1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 3600
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/assessment-retention",

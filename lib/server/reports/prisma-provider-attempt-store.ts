@@ -11,6 +11,7 @@ export interface ProviderLedgerSnapshot {
   evidenceSha256: string; scopeSha256: string; currentReportAttemptNumber: number;
 }
 export interface ProviderLedgerWorkflowAttempt {
+  workerLeaseId?: string | null;
   id: string; assessmentSnapshotId: string; attemptNumber: number; invocationKey: string; status: string; startedAt?: Date | null;
 }
 export interface ProviderLedgerLegacyRun {
@@ -86,10 +87,11 @@ export class PrismaProviderAttemptStore extends QualificationAttemptStoreBase {
       || snapshot.snapshotId !== input.snapshotId || snapshot.snapshotRevision !== prepared.snapshot.snapshotRevision
       || snapshot.completedPass !== input.completedPass || snapshot.evidenceSha256 !== prepared.snapshot.evidenceSha256 || snapshot.scopeSha256 !== prepared.snapshot.scopeSha256
       || attempt.assessmentSnapshotId !== snapshot.id || attempt.id !== input.attemptId || attempt.attemptNumber !== input.attemptNumber
+      || (attempt.workerLeaseId ?? null) !== (input.workerLeaseId ?? null)
       || attempt.invocationKey !== input.invocationKey || attempt.status !== "RUNNING" || snapshot.currentReportAttemptNumber !== input.attemptNumber) throw conflict("stale_report_attempt:Provider dispatch ownership was lost.");
     // These writes serialize admission with both attempt failure and snapshot owner advancement.
     const fencedSnapshot = await tx.patternworkV31AssessmentSnapshot.updateMany({ where: { id: snapshot.id, currentReportAttemptNumber: input.attemptNumber }, data: { currentReportAttemptNumber: input.attemptNumber } });
-    const fencedAttempt = await tx.patternworkV31ReportWorkflowAttempt.updateMany({ where: { id: input.attemptId, attemptNumber: input.attemptNumber, status: "RUNNING" }, data: { heartbeatAt: new Date() } });
+    const fencedAttempt = await tx.patternworkV31ReportWorkflowAttempt.updateMany({ where: { id: input.attemptId, attemptNumber: input.attemptNumber, status: "RUNNING", workerLeaseId: input.workerLeaseId ?? null }, data: { heartbeatAt: new Date() } });
     if (fencedSnapshot.count !== 1 || fencedAttempt.count !== 1) throw conflict("stale_report_attempt:Provider dispatch ownership was lost.");
   }
   private async openingCost(tx: ProviderLedgerTransaction): Promise<number> {

@@ -5,6 +5,7 @@ import { bindAttemptRunIds, buildAttemptInvocationKey, markEnqueueFailure } from
 import type { PassReportWorkflowInput } from "./types.ts";
 
 export interface EnqueuePassReportWorkflowInput {
+  readonly background?: boolean;
   readonly assessmentSessionId: string;
   readonly snapshotId: string;
   readonly completedPass: 1 | 2;
@@ -26,8 +27,13 @@ export function buildReportWorkflowInvocation(input: EnqueuePassReportWorkflowIn
 
 export async function enqueuePassReportWorkflow(
   input: EnqueuePassReportWorkflowInput,
-): Promise<{ workflowRunId: string; watchdogRunId: string }> {
+): Promise<{ workflowRunId: string; watchdogRunId?: string }> {
   const invocation = buildReportWorkflowInvocation(input);
+  // Snapshot and queue entry committed in the same transaction. Never start a second executor.
+  if (invocation.background) {
+    if (!input.attemptId || !input.attemptNumber) throw new Error("Missing durable background attempt.");
+    return { workflowRunId: `worker:${input.attemptId}` };
+  }
   try {
     const watchdog = await start(reportAttemptWatchdogWorkflow, [invocation]);
     await bindAttemptRunIds(invocation, { watchdogRunId: watchdog.runId });

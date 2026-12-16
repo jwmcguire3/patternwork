@@ -13,6 +13,9 @@ import type { PdfVerificationBoundary } from "../pdf/types.ts";
 import type { Pwrp71ReportArtifact } from "./pwrp71-validation.ts";
 
 export interface PassReportWorkflowInput {
+  /** Set by the database worker after claiming a queued attempt. Never supplied by an HTTP client. */
+  readonly workerLeaseId?: string;
+  readonly background?: boolean;
   readonly assessmentSessionId: string;
   readonly snapshotId: string;
   readonly completedPass: 1 | 2;
