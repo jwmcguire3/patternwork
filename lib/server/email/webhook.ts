@@ -42,3 +42,12 @@ export function deliveryStatusForResendEvent(type: string): "DELIVERED" | "BOUNC
   if (type === "email.failed") return "FAILED";
   return undefined;
 }
+
+export function latestDeliveryEvent<T extends { readonly eventType: string; readonly receivedAt: Date }>(events: readonly T[]): (T & { readonly status: "DELIVERED" | "BOUNCED" | "FAILED" }) | undefined {
+  const ordered = [...events].sort((a, b) => b.receivedAt.getTime() - a.receivedAt.getTime());
+  for (const event of ordered) {
+    const status = deliveryStatusForResendEvent(event.eventType);
+    if (status) return { ...event, status };
+  }
+  return undefined;
+}

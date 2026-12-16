@@ -5,6 +5,7 @@ import { prisma } from "../../prisma.ts";
 import { decryptBytes, decryptString, emailLookupHash, encryptString, encryptionKeyringFromEnv, normalizeEmail, scopedAccessTokenHash, sha256 } from "../security/index.ts";
 import type { EmailAttachment, EmailTransport, ReportDeliveryBoundary } from "./types.ts";
 import { ResendEmailTransport } from "./resend.ts";
+import { latestDeliveryEvent } from "./webhook.ts";
 
 const SINGLE_EMAIL_BASE64_LIMIT = 38 * 1024 * 1024;
 const HARD_EMAIL_BASE64_LIMIT = 40 * 1024 * 1024;
@@ -14,6 +15,17 @@ export function reportDeliveryIdempotencyKey(input: { readonly assessmentSession
 }
 
 export function bccConfigurationFingerprint(value: string): string { return sha256(normalizeEmail(value)); }
+
+/** Use the same public URL setting and HTTPS rules as report preflight. */
+export function reportDeliveryBaseUrl(env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const configured = env.NEXT_PUBLIC_APP_URL ?? env.PATTERNWORK_APP_URL;
+  let url: URL;
+  try { url = new URL(configured ?? ""); } catch { throw new Error("A valid public app URL is required for report delivery."); }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
+    throw new Error("The public app URL must use HTTPS for report delivery.");
+  }
+  return url.origin;
+}
 
 interface DeliveryArtifact {
   readonly id: string;
@@ -38,7 +50,7 @@ export interface DeliveryDispatchPart {
 
 export interface DeliveryDispatchPersistence {
   prepare(part: DeliveryDispatchPart): Promise<DeliveryDispatchRecord>;
-  markSending(record: DeliveryDispatchRecord): Promise<void>;
+  markSending(record: DeliveryDispatchRecord): Promise<boolean | void>;
   markSent(record: DeliveryDispatchRecord, providerMessageId: string): Promise<void>;
   markFailed(record: DeliveryDispatchRecord, error: unknown): Promise<void>;
 }
@@ -50,8 +62,8 @@ export async function dispatchDeliveryParts(
 ): Promise<void> {
   for (const part of parts) {
     const record = await persistence.prepare(part);
-    if (record.status === "SENT" || record.status === "DELIVERED") continue;
-    await persistence.markSending(record);
+    if (record.status === "SENT" || record.status === "DELIVERED" || record.status === "BOUNCED") continue;
+    if (await persistence.markSending(record) === false) continue;
     let sent: Awaited<ReturnType<EmailTransport["send"]>>;
     try {
       sent = await transport.send(part.message, part.idempotencyKey);
@@ -117,8 +129,8 @@ export class PrismaResendReportDelivery implements ReportDeliveryBoundary {
     const parts = splitAttachments(attachments);
     const from = process.env.EMAIL_FROM;
     const bcc = process.env.REPORT_BCC_EMAIL;
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
-    if (!from || !bcc || !baseUrl) throw new Error("EMAIL_FROM, REPORT_BCC_EMAIL, and NEXT_PUBLIC_APP_URL are required for report delivery.");
+    const baseUrl = reportDeliveryBaseUrl();
+    if (!from || !bcc) throw new Error("EMAIL_FROM and REPORT_BCC_EMAIL are required for report delivery.");
     const bccFingerprint = bccConfigurationFingerprint(bcc);
     const dispatchParts: DeliveryDispatchPart[] = [];
     const records = new Map<string, {
@@ -153,13 +165,21 @@ export class PrismaResendReportDelivery implements ReportDeliveryBoundary {
         return { id: record.id, status: record.status };
       },
       async markSending(record) {
-        await prisma.patternworkV31ReportDelivery.update({ where: { id: record.id }, data: { status: "SENDING", attemptCount: { increment: 1 }, failureCode: null, failureMessage: null } });
+        const changed = await prisma.patternworkV31ReportDelivery.updateMany({ where: { id: record.id, status: { in: ["PENDING", "FAILED", "SENDING"] } }, data: { status: "SENDING", attemptCount: { increment: 1 }, failureCode: null, failureMessage: null } });
+        return changed.count > 0;
       },
       async markSent(record, providerMessageId) {
-        await prisma.patternworkV31ReportDelivery.update({ where: { id: record.id }, data: { status: "SENT", providerMessageId, resendMessageId: providerMessageId, sentAt: new Date() } });
+        // A signed delivered/bounced webhook can win the race with this DB ack.
+        await prisma.patternworkV31ReportDelivery.updateMany({ where: { id: record.id, status: "SENDING" }, data: { status: "SENT", providerMessageId, resendMessageId: providerMessageId, sentAt: new Date() } });
+        // If the provider webhook beat the message ID write, replay the latest
+        // stored event now that the delivery row can be matched to that ID.
+        const priorEvents = await prisma.patternworkV31NotificationWebhookEvent.findMany({ where: { providerMessageId }, orderBy: { receivedAt: "desc" } });
+        const priorEvent = latestDeliveryEvent(priorEvents);
+        if (priorEvent?.status === "DELIVERED") await prisma.patternworkV31ReportDelivery.updateMany({ where: { id: record.id, status: "SENT" }, data: { status: "DELIVERED", deliveredAt: priorEvent.receivedAt, failureCode: null, failureMessage: null } });
+        else if (priorEvent) await prisma.patternworkV31ReportDelivery.updateMany({ where: { id: record.id, status: "SENT" }, data: { status: priorEvent.status, failureCode: priorEvent.eventType.slice(0, 120), failureMessage: `Verified Resend event: ${priorEvent.eventType}` } });
       },
       async markFailed(record, error) {
-        await prisma.patternworkV31ReportDelivery.update({ where: { id: record.id }, data: { status: "FAILED", failureCode: "resend_send_failed", failureMessage: (error instanceof Error ? error.message : String(error)).slice(0, 1000) } });
+        await prisma.patternworkV31ReportDelivery.updateMany({ where: { id: record.id, status: "SENDING" }, data: { status: "FAILED", failureCode: "resend_send_failed", failureMessage: (error instanceof Error ? error.message : String(error)).slice(0, 1000) } });
       },
     }, this.transport);
   }

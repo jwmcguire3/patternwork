@@ -2,6 +2,10 @@
 
 ## Live generation and delivery — 15 December 2026
 
+21:46 Eastern. Applied migration guard checks in four offline tests. Git SQL digest matches the reviewed digest. Email dispatch and webhook race tests, selected-source approval regression and TypeScript checks passed. Mail exchange records exist for the authorized domain. Live Luna trial is running, first provider usage was reported. No live mail sent yet. No stalled cycles.
+
+21:41 Eastern. Offline representative trial produced all five accepted mock outputs, no provider cost or approval. Starting the one live Luna Max five-report trial under `.qualification/pwrp71/patternwork-luna-five-20261215` using the built-in fictional C01 v5 profile. Reconcile run and attempt journal before any restart. Only that run shares the $15 aggregate and $0.50 per-call cap. No test email sent.
+
 21:40 Eastern. The corrected isolated test reached delivery retry and passed. All seven migrations, claim races, recovery and stale ownership checks passed in the worker image. The 42 customer workflow and provider tests also passed. Fixture failure cleared. No current setup or progress streak. Next verify the representative test and selected-source review. Production remains unchanged.
 
 At 21:36 Eastern the worker image built and all seven migrations passed on isolated PostgreSQL 16. Concurrent claim, expiry and stale lease checks passed. The second synthetic job reused a unique test release tuple and was rejected before testing delivery. Changed the test's release version to a unique value. One fixture failure, no stalled cycles. The user authorized only the specified test inbox, disabled BCC for tests, and Luna Max up to $0.50 per call and $15 total for all five reports. No charge or email yet.

@@ -3,6 +3,7 @@ import { prisma } from "../../prisma.ts";
 import StatusNotification from "../../../emails/status-notification.tsx";
 import { constantTimeEqual, decryptString, emailLookupHash, encryptString, encryptionKeyringFromEnv, normalizeEmail, sha256 } from "../security/index.ts";
 import { ResendEmailTransport } from "../email/resend.ts";
+import { latestDeliveryEvent } from "../email/webhook.ts";
 import type { NotificationDependencies, CreateNotificationInput, NotificationDispatchBoundary } from "./types.ts";
 
 function notificationId(key: string): string { return `pwn_${sha256(key).slice(0, 28)}`; }
@@ -40,8 +41,9 @@ export class PrismaNotificationDelivery implements NotificationDispatchBoundary 
   async dispatch(notificationIdValue: string): Promise<void> {
     const record = await prisma.patternworkV31Notification.findUnique({ where: { id: notificationIdValue } });
     if (!record) throw new Error("Notification is unavailable.");
-    if (record.status === "SENT" || record.status === "DELIVERED") return;
-    await prisma.patternworkV31Notification.update({ where: { id: record.id }, data: { status: "SENDING", attemptCount: { increment: 1 }, failureCode: null, failureMessage: null } });
+    if (record.status === "SENT" || record.status === "DELIVERED" || record.status === "BOUNCED") return;
+    const started = await prisma.patternworkV31Notification.updateMany({ where: { id: record.id, status: { in: ["PENDING", "FAILED", "SENDING"] } }, data: { status: "SENDING", attemptCount: { increment: 1 }, failureCode: null, failureMessage: null } });
+    if (started.count === 0) return;
     try {
       const from = process.env.EMAIL_FROM;
       if (!from) throw new Error("EMAIL_FROM is not configured.");
@@ -50,9 +52,15 @@ export class PrismaNotificationDelivery implements NotificationDispatchBoundary 
       const actionUrl = decryptString({ ciphertext: Buffer.from(record.actionUrlCiphertext), nonce: Buffer.from(record.actionUrlNonce), keyVersion: record.encryptionKeyVersion }, actionPurpose(record.id), keyring);
       const html = await render(StatusNotification({ type: record.type, actionUrl }));
       const sent = await (this.dependencies.transport ?? new ResendEmailTransport()).send({ from, to: email, subject: notificationSubject(record.type), html }, record.idempotencyKey);
-      await prisma.patternworkV31Notification.update({ where: { id: record.id }, data: { status: "SENT", providerMessageId: sent.id, resendMessageId: sent.id, sentAt: new Date() } });
+      // The webhook may arrive after provider acceptance but before this write.
+      // Only transition from SENDING, so an already applied terminal event wins.
+      await prisma.patternworkV31Notification.updateMany({ where: { id: record.id, status: "SENDING" }, data: { status: "SENT", providerMessageId: sent.id, resendMessageId: sent.id, sentAt: new Date() } });
+      const priorEvents = await prisma.patternworkV31NotificationWebhookEvent.findMany({ where: { providerMessageId: sent.id }, orderBy: { receivedAt: "desc" } });
+      const priorEvent = latestDeliveryEvent(priorEvents);
+      if (priorEvent?.status === "DELIVERED") await prisma.patternworkV31Notification.updateMany({ where: { id: record.id, status: "SENT" }, data: { status: "DELIVERED", deliveredAt: priorEvent.receivedAt, failureCode: null, failureMessage: null } });
+      else if (priorEvent) await prisma.patternworkV31Notification.updateMany({ where: { id: record.id, status: "SENT" }, data: { status: priorEvent.status, failureCode: priorEvent.eventType.slice(0, 120), failureMessage: `Verified Resend event: ${priorEvent.eventType}` } });
     } catch (error) {
-      await prisma.patternworkV31Notification.update({ where: { id: record.id }, data: { status: "FAILED", failureCode: notificationFailureCode(error), failureMessage: "Notification delivery could not be completed." } });
+      await prisma.patternworkV31Notification.updateMany({ where: { id: record.id, status: "SENDING" }, data: { status: "FAILED", failureCode: notificationFailureCode(error), failureMessage: "Notification delivery could not be completed." } });
       throw error;
     }
   }
