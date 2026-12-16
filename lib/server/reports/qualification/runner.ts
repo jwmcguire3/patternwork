@@ -135,7 +135,7 @@ export interface Pwrp71QualificationRun {
   readonly selectedProfiles: readonly string[];
   readonly selectedReports: readonly ReportType[];
   readonly fixtureStatuses: Readonly<Record<string, FixtureStatus>>;
-  readonly routeParity: "pending" | "qualified";
+  readonly routeParity: "pending" | "qualified" | "representative_replay";
   readonly blockers: readonly string[];
   readonly results: readonly Pwrp71QualificationReportResult[];
   readonly reviewPackageFile?: string;
@@ -156,6 +156,8 @@ export function computePwrp71QualificationRunSha256(
 }
 
 export interface RunPwrp71QualificationOptions {
+  /** Qualify all five outputs for one validated server replay, without asserting cross-engine parity. */
+  readonly representative?: boolean;
   readonly runId?: string;
   readonly mode: "offline" | "live";
   /** Defaults to the archived v1 fixture set. V3 is an explicit, no-fallback selection. */
@@ -250,6 +252,51 @@ type SelectedQualificationFixture = Omit<Pwrp71FixturePacket, "fixtureStatus"> &
   readonly reportPackets?: Partial<Record<ReportType, Pwrp71FixturePacket>>;
   readonly reportIssues?: Partial<Record<ReportType, readonly ValidationIssue[]>>;
 };
+
+/** Rebuild the exact selected route replay packets used by a completed run. */
+export async function loadPwrp71ReviewPackets(input: {
+  readonly workspaceRoot: string;
+  readonly fixtureSet: Pwrp71FixtureSet;
+  readonly profileIds: readonly string[];
+  readonly reportTypes?: readonly ReportType[];
+}): Promise<{ readonly packets: ReadonlyMap<string, Pwrp71FixturePacket>; readonly fixtureSetSha256: string; readonly semanticCaseSetSha256: string; readonly semanticCasesCanonicalJsonSha256: string; readonly semanticCases: Readonly<Record<string, unknown>>; readonly sourceArchiveSha256?: string }> {
+  if (input.fixtureSet === "legacy-v1") {
+    const fixtures = await loadPwrp71QualificationFixtures({ workspaceRoot: input.workspaceRoot });
+    const source = await loadPwqe51SourcePackage(input.workspaceRoot);
+    return { ...fixtures, packets: new Map(await Promise.all(input.profileIds.map(async id => [id, await loadPwrp71FixturePacket({ profileId: id, fixtures, questionSource: source })] as const))) };
+  }
+  const [questionSource, reportSource] = await Promise.all([loadPwqe51SourcePackage(input.workspaceRoot), loadPwrp71SourcePackage(input.workspaceRoot)]);
+  const set = await loadRouteReplayFixtureSet({ workspaceRoot: input.workspaceRoot, fixtureSet: input.fixtureSet, questionSource, reportSource });
+  const packets = new Map<string, Pwrp71FixturePacket>();
+  for (const profileId of input.profileIds) {
+    const selected = routeReplayFixturePacket({ profileId, reportTypes: input.reportTypes ?? PWRP71_QUALIFICATION_REPORT_ORDER, set, questionSource, reportSource });
+    for (const type of PWRP71_QUALIFICATION_REPORT_ORDER) {
+      const packet = selected.reportPackets?.[type];
+      if (packet) packets.set(`${profileId}:${type}`, packet);
+    }
+    const primary = selected.reportPackets?.MAP ?? selected.reportPackets?.[input.reportTypes?.[0] ?? "IFS"];
+    if (primary) packets.set(profileId, primary);
+  }
+  const semanticBytes = await readFile(path.join(input.workspaceRoot, "qualification", "pwrp71", "SEMANTIC_CASES.json"));
+  const semanticCases = JSON.parse(semanticBytes.toString("utf8")) as unknown;
+  if (normalizedTextSha256(semanticBytes.toString("utf8")) !== PWRP71_SEMANTIC_CASE_SET_SHA256 ||
+      !isRecord(semanticCases) || !Array.isArray(semanticCases.cases)) throw new Error("Semantic cases differ from the release.");
+  return { packets, fixtureSetSha256: set.fixtureSetSha256, semanticCaseSetSha256: PWRP71_SEMANTIC_CASE_SET_SHA256, semanticCasesCanonicalJsonSha256: sha256Canonical(semanticCases), semanticCases };
+}
+
+export function representativeReplayDigest(
+  profileId: string, fixtureSetSha256: string, runtime: string,
+  packetFor: (type: ReportType) => Pwrp71FixturePacket | undefined,
+): string {
+  const packets = PWRP71_QUALIFICATION_REPORT_ORDER.map(type => {
+    const packet = packetFor(type);
+    if (!packet || packet.profileId !== profileId || packet.issues.length > 0 ||
+      !packet.sourceHistorySha256 || !packet.routerResultSha256 ||
+      packet.packetSha256 !== sha256Canonical(packet.packet)) throw new Error(`Unverified ${type} replay.`);
+    return { type, packet: packet.packetSha256, history: packet.sourceHistorySha256, route: packet.routerResultSha256 };
+  });
+  return sha256Canonical({ scope: "representative_replay", profileId, fixtureSetSha256, runtime, packets });
+}
 
 function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -795,6 +842,12 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
   if (fixtureSet !== "legacy-v1" && fixtureSet !== "route-replays-v3" && fixtureSet !== "route-replays-v4" && fixtureSet !== "route-replays-v5" && fixtureSet !== "route-replays-v6") throw new Error(`Unknown PWRP 7.1 fixture set: ${String(fixtureSet)}.`);
   if (fixtureSet !== "legacy-v1" && input.fixtures) throw new Error(`The ${fixtureSet} fixture set cannot be combined with injected legacy fixtures.`);
   const reportTypes = PWRP71_QUALIFICATION_REPORT_ORDER.filter((type) => input.reportTypes.includes(type));
+  if (input.representative && (input.profileIds.length !== 1 || !/^C(?:0[1-9]|1[0-6])$/u.test(input.profileIds[0]) ||
+      reportTypes.length !== PWRP71_QUALIFICATION_REPORT_ORDER.length ||
+      !["route-replays-v5","route-replays-v6"].includes(fixtureSet) || input.routingEvidence || input.fixtureRoot ||
+      input.questionSource || input.reportSource || input.fixtures)) {
+    throw new Error("Representative review requires one built-in v5 or v6 fictional replay and all five report types.");
+  }
 
   const [legacyFixtures, questionSource, reportSource] = await Promise.all([
     fixtureSet === "legacy-v1" ? (input.fixtures ? Promise.resolve(input.fixtures) : loadPwrp71QualificationFixtures({ workspaceRoot })) : Promise.resolve(undefined),
@@ -828,7 +881,9 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
   const store = new FileQualificationAttemptStore(runDirectory);
   const attemptFile = path.relative(workspaceRoot, store.attemptsPath).replaceAll("\\", "/");
   const runtimeSha = await computePwqe51RouterRuntimeSha256(workspaceRoot);
-  const routeResult = input.mode === "offline"
+  const routeResult = input.representative
+    ? { ok: true as const, digest: representativeReplayDigest(selectedFixtures[0].profileId, routeReplaySet!.fixtureSetSha256, runtimeSha, type => selectedFixtures[0].reportPackets?.[type]) }
+    : input.mode === "offline"
     ? { ok: false as const, reason: "Offline mock runs do not establish router parity." }
     : validatePwrp71RoutingEvidence({ evidence: input.routingEvidence, expectedRouterRuntimeSha256: runtimeSha, fixtures: selectedFixtures, workspaceSource: questionSource });
   const blockers = input.mode === "live" && !routeResult.ok ? [routeResult.reason]
@@ -908,7 +963,7 @@ export async function runPwrp71Qualification(input: RunPwrp71QualificationOption
     selectedProfiles: input.profileIds,
     selectedReports: reportTypes,
     fixtureStatuses,
-    routeParity: routeResult.ok ? "qualified" : "pending",
+    routeParity: input.representative ? "representative_replay" : routeResult.ok ? "qualified" : "pending",
     blockers,
     results: [],
   };

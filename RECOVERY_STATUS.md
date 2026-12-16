@@ -2,6 +2,12 @@
 
 ## Live generation and delivery — 15 December 2026
 
+21:51 Eastern. The 314 PWRP tests, targeted lint and TypeScript passed. Representative review now binds the built-in route replay for each layer, checks the applicable authored distinctions and still requires explicit human semantic and model approval. It cannot claim independent full-matrix router parity. The live review caught a conflation in Mapping and requested repair. Three reported calls cost $0.051347 so far. Progressing, no retry trigger.
+
+21:49 Eastern. Resend accepted the single no-copy delivery check. Its send-only API key cannot read status (401), so no status retry is needed. The receiving inbox independently confirmed the exact subject, authorized To recipient and one 3,333-byte PDF. Extracted text matched the offline fictional Mapping sample. No additional send needed. No callback appeared in the initial Vercel traffic summary. This proves live mailbox delivery, not a live customer workflow or a recorded production callback. No active stall.
+
+21:49 Eastern. Worker image and isolated PG check passed including encrypted delivery, early webhook and no resend. All five mock PDFs passed the actual worker renderer. Starting one authorized test message with verified fictional Mapping PDF and no copies, using a fixed provider idempotency key in the ignored mock run. Check the local receipt and provider event before any further action. Live report generation remains in progress. No setup streak.
+
 21:46 Eastern. Applied migration guard checks in four offline tests. Git SQL digest matches the reviewed digest. Email dispatch and webhook race tests, selected-source approval regression and TypeScript checks passed. Mail exchange records exist for the authorized domain. Live Luna trial is running, first provider usage was reported. No live mail sent yet. No stalled cycles.
 
 21:41 Eastern. Offline representative trial produced all five accepted mock outputs, no provider cost or approval. Starting the one live Luna Max five-report trial under `.qualification/pwrp71/patternwork-luna-five-20261215` using the built-in fictional C01 v5 profile. Reconcile run and attempt journal before any restart. Only that run shares the $15 aggregate and $0.50 per-call cap. No test email sent.

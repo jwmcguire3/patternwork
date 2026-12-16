@@ -10,9 +10,10 @@ import { validateCurrentPwrp71Artifact } from "../pwrp71-artifact.ts";
 import { validatePwrp71Review } from "../pwrp71-review.ts";
 import { assertPwrp71ReportActivationReady, PWRP71_SEMANTIC_CASE_SET_SHA256, type ReviewedPwrp71QualificationManifest } from "../pwrp71-readiness.ts";
 import { loadPwrp71SourcePackage, type Pwrp71SourcePackage } from "../pwrp71-source.ts";
-import { loadPwrp71QualificationFixtures, type Pwrp71QualificationFixtures } from "./fixtures.ts";
-import { loadPwrp71FixturePacket, type Pwrp71FixturePacket } from "./replay.ts";
+import type { Pwrp71FixturePacket } from "./replay.ts";
 import {
+  loadPwrp71ReviewPackets,
+  representativeReplayDigest,
   computePwrp71QualificationRunSha256,
   computePwqe51RouterRuntimeSha256,
   readPwrp71QualificationAttempts,
@@ -110,6 +111,7 @@ export interface Pwrp71ProviderQualificationEvidence {
 
 export interface Pwrp71PendingReviewPackage {
   readonly schemaVersion: "pwrp71-pending-review-package-1";
+  readonly scope: "full_matrix" | "representative_replay";
   readonly status: "pending_human_review" | "not_eligible_for_review";
   readonly approvalEligible: boolean;
   readonly runId: string;
@@ -231,18 +233,41 @@ export function pwrp71ProviderQualificationEvidenceSha256(evidence: Pwrp71Provid
   return sha256Canonical(evidence);
 }
 
-function approvalBlockers(run: Pwrp71QualificationRun, fixtures: Pwrp71QualificationFixtures, outputIssues: readonly string[]): string[] {
-  const blockers = [...outputIssues];
+type ReviewFixtures = Awaited<ReturnType<typeof loadPwrp71ReviewPackets>>;
+
+function reviewCases(run: Pwrp71QualificationRun, fixtures: ReviewFixtures): Record<string, unknown>[] {
+  const cases = Array.isArray(fixtures.semanticCases.cases) ? fixtures.semanticCases.cases.filter(isRecord) : [];
+  if (run.routeParity !== "representative_replay") return cases;
+  // Keep the authored distinctions applicable to this profile. Never ask a reviewer
+  // to attest to a comparison with an output the trial did not generate.
+  return cases.filter(entry => Array.isArray(entry.plan_ids) && entry.plan_ids.includes(run.selectedProfiles[0]))
+    .map(entry => ({ ...entry, plan_ids: run.selectedProfiles }));
+}
+
+function requiredProfiles(run: Pwrp71QualificationRun) {
+  return run.routeParity === "representative_replay" ? run.selectedProfiles : PROFILE_IDS;
+}
+
+function approvalBlockers(run: Pwrp71QualificationRun, fixtures: ReviewFixtures): string[] {
+  const blockers: string[] = [];
   if (run.mode !== "live") blockers.push("Offline structural runs cannot qualify a provider or produce an activation manifest.");
-  if (run.status !== "pending_human_review") blockers.push(`Run status ${run.status} is not a completed live qualification pending human review.`);
-  if (run.routeParity !== "qualified" || !run.sourcePins.routingQualificationSha256) blockers.push("Final PWQE 5.1 routing parity evidence is not pinned to this run.");
+  if (run.status !== "pending_human_review") blockers.push(`Run status ${run.status} is not a completed live run pending human review.`);
+  if (run.routeParity === "representative_replay") {
+    if (run.selectedProfiles.length !== 1 || !/^C(?:0[1-9]|1[0-6])$/u.test(run.selectedProfiles[0]) ||
+        !["route-replays-v5", "route-replays-v6"].includes(run.fixtureSet ?? "") || run.routingEvidenceFile ||
+        !reviewCases(run, fixtures).length) blockers.push("Representative review needs one current, complete fictional replay with applicable semantic cases.");
+  } else if (run.routeParity !== "qualified" || !run.sourcePins.routingQualificationSha256) {
+    blockers.push("Final PWQE 5.1 routing parity evidence is not pinned to this run.");
+  }
   if (!validDigest(run.qualificationRunSha256)) blockers.push("Qualification run digest is missing or malformed.");
-  const missingProfiles = PROFILE_IDS.filter((id) => !run.selectedProfiles.includes(id));
-  if (missingProfiles.length) blockers.push(`Full fixture coverage is incomplete; missing profiles: ${missingProfiles.join(", ")}.`);
-  const missingReports = REPORT_TYPES.filter((type) => !run.selectedReports.includes(type));
-  if (missingReports.length) blockers.push(`Full five-report coverage is incomplete; missing reports: ${missingReports.join(", ")}.`);
-  if (fixtures.profiles.length !== 9 || fixtures.coverageCandidates.length !== 16) blockers.push("The full authored P01â€“P09 and candidate C01â€“C16 fixture set is unavailable.");
-  if (run.reservedUnknownCostMicros > 0) blockers.push("At least one provider attempt has unknown usage and remains reserved against the cost cap.");
+  const profiles = requiredProfiles(run);
+  if (profiles.length !== run.selectedProfiles.length || profiles.some(id => !run.selectedProfiles.includes(id))) blockers.push("Full fixture coverage is incomplete.");
+  if (REPORT_TYPES.length !== run.selectedReports.length || REPORT_TYPES.some(type => !run.selectedReports.includes(type))) blockers.push("Approval requires all five report types.");
+  const accepted = new Set(run.results.filter(result => result.status === "accepted").map(result => `${result.profileId}:${result.reportType}`));
+  if (run.results.length !== profiles.length * REPORT_TYPES.length || profiles.some(id => REPORT_TYPES.some(type => !accepted.has(`${id}:${type}`)))) {
+    blockers.push("Every selected profile needs five distinct accepted reports.");
+  }
+  if (run.reservedUnknownCostMicros !== 0) blockers.push("Provider usage is still unknown.");
   if (run.totalReportedCostMicros > run.costCapMicros) blockers.push("Reported cost exceeds the configured qualification cost cap.");
   return blockers;
 }
@@ -280,10 +305,10 @@ async function currentQualificationContext(input: {
   readonly runDirectory: string;
   readonly workspaceRoot: string;
   readonly attempts: readonly QualificationAttemptRecord[];
-  readonly fixtures: Pwrp71QualificationFixtures;
+  readonly fixtures: ReviewFixtures;
   readonly questionSource: Awaited<ReturnType<typeof loadPwqe51SourcePackage>>;
   readonly reportSource: Pwrp71SourcePackage;
-}): Promise<{ readonly packets: ReadonlyMap<string, Pwrp71FixturePacket>; readonly sourceIssues: readonly string[] }> {
+}): Promise<{ readonly packets: ReviewFixtures["packets"]; readonly sourceIssues: readonly string[] }> {
   const sourceIssues: string[] = [];
   const { run, workspaceRoot, fixtures, questionSource, reportSource } = input;
   const currentRuntimeSha = await computePwqe51RouterRuntimeSha256(workspaceRoot);
@@ -301,21 +326,22 @@ async function currentQualificationContext(input: {
     || run.sourcePins.routerPacketSchemaSha256 !== questionSource.manifest.files["schemas/router_packet.schema.json"]
     || run.sourcePins.reportDraftSchemaSha256 !== reportSource.manifest.files["schemas/report_draft.schema.json"]
     || run.sourcePins.reportReviewSchemaSha256 !== reportSource.manifest.files["schemas/report_review.schema.json"]
-    || run.sourcePins.semanticCaseSetSha256 !== fixtures.semanticCaseSetSha256
-    || run.sourcePins.semanticCasesCanonicalJsonSha256 !== fixtures.semanticCasesCanonicalJsonSha256
-    || run.sourcePins.fixtureSetSha256 !== fixtures.fixtureSetSha256
-    || run.sourcePins.sourceArchiveSha256 !== fixtures.sourceArchiveSha256
     || run.sourcePins.routerRuntimeSha256 !== currentRuntimeSha) {
-    sourceIssues.push("Current question, report, schema, fixture, semantic-case, or router implementation pins differ from the completed run.");
+    sourceIssues.push("Current question, report, schema or router implementation pins differ from the completed run.");
   }
-  const packets = new Map<string, Pwrp71FixturePacket>();
-  for (const profileId of run.selectedProfiles) {
-    try { packets.set(profileId, await loadPwrp71FixturePacket({ profileId, fixtures, questionSource })); }
-    catch (error) { sourceIssues.push(`${profileId} can no longer be loaded: ${error instanceof Error ? error.message : String(error)}`); }
+  if (run.sourcePins.fixtureSetSha256 !== fixtures.fixtureSetSha256 ||
+      run.sourcePins.semanticCaseSetSha256 !== fixtures.semanticCaseSetSha256 ||
+      run.sourcePins.semanticCasesCanonicalJsonSha256 !== fixtures.semanticCasesCanonicalJsonSha256 ||
+      run.sourcePins.sourceArchiveSha256 !== fixtures.sourceArchiveSha256 ||
+      (run.sourcePins.fixtureSet ?? "legacy-v1") !== (run.fixtureSet ?? "legacy-v1")) {
+    sourceIssues.push("Selected fixture or semantic-case bindings differ from the completed run.");
   }
-  for (const [profileId, packet] of packets) {
-    const result = run.results.find((item) => item.profileId === profileId);
-    if (result && result.packetSha256 !== packet.packetSha256) sourceIssues.push(`${profileId} packet digest differs from the completed run.`);
+  const { packets } = fixtures;
+  if (run.routeParity === "representative_replay") {
+    const id = run.selectedProfiles[0];
+    const digest = representativeReplayDigest(id, fixtures.fixtureSetSha256, currentRuntimeSha, type => packets.get(`${id}:${type}`));
+    if (digest !== run.sourcePins.routingQualificationSha256) sourceIssues.push("Representative route replay differs from the completed run.");
+    return { packets, sourceIssues };
   }
   let evidence: Pwqe51RouterQualificationEvidence | undefined;
   if (run.routingEvidenceFile) {
@@ -324,7 +350,7 @@ async function currentQualificationContext(input: {
   } else sourceIssues.push("The completed run has no saved routing qualification evidence.");
   if (evidence) {
     if (run.sourcePins.routingQualificationSha256 !== sha256Canonical(evidence)) sourceIssues.push("Saved routing qualification evidence digest differs from the run source pin.");
-    const selectedPackets = [...packets.values()];
+    const selectedPackets = run.selectedProfiles.map(id => packets.get(id)).filter((packet): packet is Pwrp71FixturePacket => Boolean(packet));
     const checked = validatePwrp71RoutingEvidence({ evidence, expectedRouterRuntimeSha256: currentRuntimeSha, fixtures: selectedPackets, workspaceSource: questionSource });
     if (!checked.ok) sourceIssues.push(checked.reason);
   }
@@ -362,7 +388,7 @@ async function inspectOutputs(input: {
         issues.push(`${key} artifact or Markdown file changed after qualification.`);
         continue;
       }
-      const packet = input.packets.get(result.profileId);
+      const packet = input.packets.get(`${result.profileId}:${result.reportType}`) ?? input.packets.get(result.profileId);
       if (!packet || packet.issues.length || packet.packetSha256 !== result.packetSha256 || packet.packet.content_sha256 !== result.evidenceSha256) {
         issues.push(`${key} no longer binds to its exact current source packet.`);
         continue;
@@ -409,7 +435,7 @@ async function loadReviewContext(input: {
   readonly run: Pwrp71QualificationRun;
   readonly runDirectory: string;
   readonly attempts: readonly QualificationAttemptRecord[];
-  readonly fixtures: Pwrp71QualificationFixtures;
+  readonly fixtures: ReviewFixtures;
   readonly packets: ReadonlyMap<string, Pwrp71FixturePacket>;
   readonly sourceIssues: readonly string[];
   readonly outputIssues: readonly string[];
@@ -426,7 +452,7 @@ async function loadReviewContext(input: {
   const actualRunSha = computePwrp71QualificationRunSha256(run, attempts);
   const runDigestIssues = run.qualificationRunSha256 === actualRunSha ? [] : ["Qualification run or attempt ledger changed after completion."];
   const [fixtures, questionSource, reportSource] = await Promise.all([
-    loadPwrp71QualificationFixtures({ workspaceRoot }),
+    loadPwrp71ReviewPackets({ workspaceRoot, fixtureSet: run.fixtureSet ?? "legacy-v1", profileIds: run.selectedProfiles, reportTypes: run.selectedReports }),
     loadPwqe51SourcePackage(workspaceRoot),
     loadPwrp71SourcePackage(workspaceRoot),
   ]);
@@ -461,7 +487,7 @@ export async function preparePwrp71PendingReviewPackage(input: {
   const modelPins = modelPinsForRun(run);
   const draftPinsSha256 = sha256Canonical(modelPins);
   const providerSha = pwrp71ProviderQualificationEvidenceSha256(context.providerEvidence);
-  const profileMissing = PROFILE_IDS.filter((id) => !run.selectedProfiles.includes(id));
+  const profileMissing = requiredProfiles(run).filter((id) => !run.selectedProfiles.includes(id));
   const reportMissing = REPORT_TYPES.filter((type) => !run.selectedReports.includes(type));
   const outputs = run.results.map((result) => ({
     profileId: result.profileId,
@@ -475,7 +501,7 @@ export async function preparePwrp71PendingReviewPackage(input: {
     ...(result.usage ? { usage: result.usage } : {}),
     ...(result.failure ? { failure: result.failure } : {}),
   }));
-  const unresolvedCases = (Array.isArray(fixtures.semanticCases.cases) ? fixtures.semanticCases.cases : []).flatMap((entry) => {
+  const unresolvedCases = reviewCases(run, fixtures).flatMap((entry) => {
     if (!isRecord(entry) || typeof entry.id !== "string") return [];
     return [{
       id: entry.id,
@@ -488,12 +514,13 @@ export async function preparePwrp71PendingReviewPackage(input: {
   const blockers = [...new Set([
     ...context.sourceIssues,
     ...context.outputIssues,
-    ...approvalBlockers(run, fixtures, [...context.sourceIssues, ...context.outputIssues, ...attemptQualityIssues(run, context.attempts)]),
+    ...approvalBlockers(run, fixtures),
     ...attemptQualityIssues(run, context.attempts),
   ])];
   const candidateOrderSha256 = sha256Canonical(QUALIFICATION_MODEL_ORDER);
   return {
     schemaVersion: "pwrp71-pending-review-package-1",
+    scope: run.routeParity === "representative_replay" ? "representative_replay" : "full_matrix",
     status: blockers.length ? "not_eligible_for_review" : "pending_human_review",
     approvalEligible: blockers.length === 0,
     runId: run.runId,
@@ -509,7 +536,7 @@ export async function preparePwrp71PendingReviewPackage(input: {
     modelPinsSha256: draftPinsSha256,
     candidateOrderSha256,
     cost: { capMicros: run.costCapMicros, reportedMicros: run.totalReportedCostMicros, reservedUnknownMicros: run.reservedUnknownCostMicros },
-    profileCoverage: { required: PROFILE_IDS, selected: run.selectedProfiles, missing: profileMissing },
+    profileCoverage: { required: requiredProfiles(run), selected: run.selectedProfiles, missing: profileMissing },
     reportCoverage: { required: REPORT_TYPES, selected: run.selectedReports, missing: reportMissing },
     outputs,
     unresolvedCases,
@@ -534,7 +561,7 @@ export async function preparePwrp71PendingReviewPackage(input: {
 function assertSemanticEvidence(input: {
   readonly evidence: Pwrp71SemanticReviewEvidence;
   readonly run: Pwrp71QualificationRun;
-  readonly fixtures: Pwrp71QualificationFixtures;
+  readonly fixtures: ReviewFixtures;
   readonly sourcePinsSha256: string;
   readonly draftPinsSha256: string;
   readonly artifactByKey: ReadonlyMap<string, Pwrp71ReportArtifact>;
@@ -553,7 +580,7 @@ function assertSemanticEvidence(input: {
     || !isRfc3339DateTime(evidence.reviewedAt)) {
     throw new Pwrp71ApprovalError("Semantic review evidence is missing, stale, or not bound to this qualification run and its current pins.");
   }
-  const cases = Array.isArray(fixtures.semanticCases.cases) ? fixtures.semanticCases.cases.filter(isRecord) : [];
+  const cases = reviewCases(run, fixtures);
   const expectedIds = cases.map((entry) => String(entry.id)).sort();
   if (evidence.cases.some((entry) => !isRecord(entry) || !exactKeys(entry, ["id", "verdict", "reportRefs", "notes"]) || !Array.isArray(entry.reportRefs))) {
     throw new Pwrp71ApprovalError("Each semantic case must use the exact semantic-review schema.");
@@ -616,26 +643,8 @@ export async function validatePwrp71ApprovalAndBuildManifest(input: {
 }): Promise<{ readonly manifest: ReviewedPwrp71QualificationManifest; readonly manifestSha256: string; readonly providerEvidence: Pwrp71ProviderQualificationEvidence }> {
   const context = await loadReviewContext(input);
   const { run, fixtures, attempts } = context;
-  if (run.mode !== "live" || run.status !== "pending_human_review" || run.routeParity !== "qualified") {
-    throw new Pwrp71ApprovalError("Only a completed live run with final qualified router parity can be reviewed for activation.");
-  }
-  const expectedProfiles = [...PROFILE_IDS].sort();
-  const selectedProfiles = [...run.selectedProfiles].sort();
-  if (expectedProfiles.length !== selectedProfiles.length || expectedProfiles.some((id, index) => id !== selectedProfiles[index])) {
-    throw new Pwrp71ApprovalError("Approval requires the complete source-pinned P01â€“P09 and C01â€“C16 fixture set.");
-  }
-  if (REPORT_TYPES.length !== run.selectedReports.length || REPORT_TYPES.some((type) => !run.selectedReports.includes(type))) {
-    throw new Pwrp71ApprovalError("Approval requires Mapping, IFS, PV, ATT, and same-profile Synthesis outputs.");
-  }
-  if (context.sourceIssues.length || context.outputIssues.length) throw new Pwrp71ApprovalError([...context.sourceIssues, ...context.outputIssues].join(" "));
-  const attemptIssues = attemptQualityIssues(run, attempts);
-  if (attemptIssues.length) throw new Pwrp71ApprovalError(attemptIssues.join(" "));
-  if (run.results.length !== PROFILE_IDS.length * REPORT_TYPES.length || run.results.some((result) => result.status !== "accepted")) {
-    throw new Pwrp71ApprovalError("Every selected profile/report output must be accepted before human approval.");
-  }
-  if (run.reservedUnknownCostMicros !== 0 || run.totalReportedCostMicros > run.costCapMicros) {
-    throw new Pwrp71ApprovalError("Unknown usage remains reserved or provider-reported cost exceeds the approved cap.");
-  }
+  const issues = [...approvalBlockers(run, fixtures), ...context.sourceIssues, ...context.outputIssues, ...attemptQualityIssues(run, attempts)];
+  if (issues.length) throw new Pwrp71ApprovalError(issues.join(" "));
   const runSha = computePwrp71QualificationRunSha256(run, attempts);
   if (run.qualificationRunSha256 !== runSha) throw new Pwrp71ApprovalError("Qualification run or attempt evidence changed after completion.");
   const modelPins = modelPinsForRun(run);
@@ -649,7 +658,10 @@ export async function validatePwrp71ApprovalAndBuildManifest(input: {
   const approval: Pwrp71ApprovalInput = input.approval;
   const candidateOrderSha = sha256Canonical(QUALIFICATION_MODEL_ORDER);
   const manifest = {
-    manifestVersion: "pwrp71-qualification-1" as const,
+    ...(run.routeParity === "representative_replay" ? {
+      manifestVersion: "pwrp71-representative-1" as const,
+      representative: { profileId: run.selectedProfiles[0], fixtureSet: run.fixtureSet!, replaySha256: run.sourcePins.routingQualificationSha256! },
+    } : { manifestVersion: "pwrp71-qualification-1" as const }),
     status: "reviewed" as const,
     questionRelease: PWQE51_RELEASE_IDENTITY.questionRelease,
     routerVersion: PWQE51_RELEASE_IDENTITY.routerVersion,

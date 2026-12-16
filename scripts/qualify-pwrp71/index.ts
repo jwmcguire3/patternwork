@@ -12,6 +12,7 @@ const ALL_PROFILES = [...Array.from({ length: 9 }, (_, index) => `P${String(inde
 const USAGE = `PWRP 7.1 qualification tooling
 
 Usage:
+  npm run reports:qualify:pwrp71 -- live --diagnostic-only --representative --fixture-set route-replays-v5 --profiles C01 --reports ALL --max-call-cost-micros 500000 --aggregate-cost-cap-micros 15000000
   npm run reports:qualify:pwrp71 -- offline --fixture-set route-replays-v6 --profiles P01,P02 --reports ALL --aggregate-cost-cap-micros 500000
   npm run reports:qualify:pwrp71 -- live --diagnostic-only --fixture-set route-replays-v6 --profiles C01,C02 --reports IFS --max-call-cost-micros 115000 --aggregate-cost-cap-micros 500000 --routing-evidence route-qualification.json
   npm run reports:qualify:pwrp71 -- resume <run-id> --diagnostic-only
@@ -23,9 +24,9 @@ Usage:
 
 Use --reports DEEPENING for IFS, PV, and ATT, or --reports ALL for all five layers.
 Fixture selection defaults to legacy-v1. route-replays-v3 through route-replays-v6 must be selected explicitly and never fall back to another fixture set. V3-V5 archives are hash-checked and declassified before active qualification.
-The live command is fixture-only and diagnostic. It requires --diagnostic-only, explicit positive --max-call-cost-micros and --aggregate-cost-cap-micros, and matching final PWQE 5.1 routing evidence. It never delivers reports.
+The live command only generates fictional reports. It requires --diagnostic-only and explicit positive --max-call-cost-micros and --aggregate-cost-cap-micros. It never delivers reports.
 
-Approval requires a completed live qualification over P01-P09 and C01-C16, all five reports, current semantic-case evidence, and all explicit human checklist items. The manifest command only writes a reviewed manifest after those checks pass.`;
+Full qualification requires final routing parity evidence and P01-P09 and C01-C16. For a separately labeled representative review, select --representative and one built-in v5 or v6 C profile. Its five reconstructed packets and route history are bound to the run. Both scopes require all five reports, known usage, review of applicable semantic distinctions and explicit human approval before a manifest can be created.`;
 
 type Command = "offline" | "live" | "resume" | "status" | "review-package" | "semantic-digest" | "validate-approval" | "manifest";
 
@@ -50,7 +51,7 @@ function parseArguments(argv: readonly string[]): ParsedArgs | undefined {
   while (index < argv.length) {
     const key = argv[index++];
     if (!key.startsWith("--")) throw new Error(`Unexpected argument: ${key}`);
-    if (key === "--diagnostic-only") { flags.set(key, true); continue; }
+    if (key === "--diagnostic-only" || key === "--representative") { flags.set(key, true); continue; }
     const value = argv[index++];
     if (!value || value.startsWith("--")) throw new Error(`${key} requires a value.`);
     if (flags.has(key)) throw new Error(`${key} may be specified only once.`);
@@ -171,6 +172,7 @@ async function main(): Promise<void> {
     const run = await qualification.runPwrp71Qualification({
       runId: flag(args, "--run-id"),
       mode: isLive ? "live" : "offline",
+      representative: args.flags.get("--representative") === true,
       profileIds: profiles,
       reportTypes: reports,
       fixtureSet: fixtureSet(args),
@@ -199,7 +201,7 @@ async function main(): Promise<void> {
     }
     let routing = await routeEvidence(args);
     if (!routing && run.routingEvidenceFile) routing = await readJson<Pwqe51RouterQualificationEvidence>(path.join(run.outputDirectory, run.routingEvidenceFile));
-    if (run.sourcePins.routingQualificationSha256 && (!routing || sha256Canonical(routing) !== run.sourcePins.routingQualificationSha256)) {
+    if (run.routeParity !== "representative_replay" && run.sourcePins.routingQualificationSha256 && (!routing || sha256Canonical(routing) !== run.sourcePins.routingQualificationSha256)) {
       throw new Error("Resume routing evidence must exactly match the source-pinned qualification receipt.");
     }
     const resumedFixtureSet = run.fixtureSet ?? "legacy-v1";
@@ -208,6 +210,7 @@ async function main(): Promise<void> {
     const resumed = await qualification.runPwrp71Qualification({
       runId: run.runId,
       mode: run.mode,
+      representative: run.routeParity === "representative_replay",
       fixtureSet: resumedFixtureSet,
       ...(flag(args, "--fixture-root") ? { fixtureRoot: path.resolve(flag(args, "--fixture-root")!) } : {}),
       profileIds: run.selectedProfiles,

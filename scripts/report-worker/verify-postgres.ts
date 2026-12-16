@@ -120,6 +120,93 @@ async function main(): Promise<void> {
   const legacyClaim = await claimNextReportJob();
   assert.notEqual(legacyClaim?.input.attemptId, legacy.input.attemptId, "legacy attempt must not be claimed");
 
+  // Exercise the real Prisma delivery path with only a fake transport. The fake
+  // provider inserts the verified-event fixture before returning its message ID,
+  // reproducing a webhook that arrives before the database send acknowledgement.
+  const realDelivery = await seedAttempt();
+  const { encryptBytes, encryptString, encryptionKeyringFromEnv, sha256, emailLookupHash } = await import("../../lib/server/security/index.ts");
+  const priorEnv = new Map<string, string | undefined>();
+  const testEnv: Record<string, string> = {
+    NODE_ENV: "test",
+    APP_DATA_ENCRYPTION_KEY_VERSION: "worker_test",
+    PATTERNWORK_ENCRYPTION_KEY_WORKER_TEST: Buffer.alloc(32, 7).toString("base64"),
+    EMAIL_LOOKUP_HMAC_KEY: Buffer.alloc(32, 8).toString("base64"),
+    ASSESSMENT_COOKIE_SECRET: "worker-test-cookie-secret-0123456789abcdef",
+    EMAIL_FROM: "reports@example.invalid",
+    REPORT_BCC_EMAIL: "audit@example.invalid",
+    NEXT_PUBLIC_APP_URL: "https://reports.example.invalid",
+  };
+  for (const [key, value] of Object.entries(testEnv)) {
+    priorEnv.set(key, process.env[key]);
+    process.env[key] = value;
+  }
+  const keyring = encryptionKeyringFromEnv();
+  const recipient = "synthetic.recipient@example.invalid";
+  const encryptedRecipient = encryptString(recipient, `patternwork:assessment-email:${realDelivery.input.assessmentSessionId}`, keyring);
+  await prisma.patternworkV31AssessmentSession.update({ where: { id: realDelivery.input.assessmentSessionId }, data: {
+    contactEmailCiphertext: Uint8Array.from(encryptedRecipient.ciphertext), contactEmailNonce: Uint8Array.from(encryptedRecipient.nonce),
+    encryptionKeyVersion: encryptedRecipient.keyVersion,
+  } });
+  const reportRunId = unique("worker_report_run");
+  const artifactId = unique("worker_artifact");
+  const pdf = Buffer.from("synthetic report PDF fixture");
+  const encryptedPdf = encryptBytes(pdf, `patternwork:report-pdf:${artifactId}`, keyring);
+  await prisma.patternworkV31ReportRun.create({ data: {
+    id: reportRunId, assessmentSnapshotId: realDelivery.snapshotDbId, reportWorkflowAttemptId: realDelivery.input.attemptId!,
+    reportType: "MAP", idempotencyKey: unique("worker_run_key"), promptRelease: "test", inputSha256: sha256("synthetic input"),
+    status: "SUCCEEDED", finishedAt: new Date(), artifact: { create: {
+      id: artifactId, reportId: unique("worker_report"), artifactType: "MAP", artifactStatus: "ACTIVE",
+      canonicalJsonSha256: sha256("synthetic canonical"), canonicalJsonCiphertext: Buffer.from("fixture"), canonicalJsonNonce: Buffer.from("fixture"),
+      encryptionKeyVersion: encryptedPdf.keyVersion, markdownSha256: sha256("synthetic markdown"), markdownCiphertext: Buffer.from("fixture"), markdownNonce: Buffer.from("fixture"),
+      pdfStatus: "READY", pdfCiphertext: Uint8Array.from(encryptedPdf.ciphertext), pdfNonce: Uint8Array.from(encryptedPdf.nonce), pdfSha256: sha256(pdf),
+    } },
+  } });
+  let transportCalls = 0;
+  let providerKey = "";
+  const messageId = unique("synthetic_resend_message");
+  const { PrismaResendReportDelivery } = await import("../../lib/server/email/delivery.ts");
+  const prismaDelivery = new PrismaResendReportDelivery({
+    async send(message, idempotencyKey) {
+      transportCalls += 1;
+      providerKey = idempotencyKey;
+      assert.equal(message.to, recipient, "delivery should decrypt the synthetic recipient");
+      assert.equal(message.attachments?.length, 1);
+      assert.equal(message.attachments?.[0]?.filename, "patternwork-mapping-summary.pdf");
+      assert.deepEqual(message.attachments?.[0]?.content, pdf, "delivery should decrypt the expected PDF");
+      await prisma.patternworkV31NotificationWebhookEvent.create({ data: {
+        id: unique("worker_webhook"), providerEventId: unique("worker_event"), providerMessageId: messageId,
+        eventType: "email.delivered", payloadSha256: sha256("synthetic verified webhook"), receivedAt: new Date(),
+      } });
+      return { id: messageId };
+    },
+  });
+  try {
+    const realDeliveryLease = await claimNextReportJob();
+    assert.equal(realDeliveryLease?.input.attemptId, realDelivery.input.attemptId);
+    const deliveryResult = await runClaimedReportJob(realDeliveryLease!, {
+      generate: async () => {
+        await prisma.patternworkV31ReportWorkflowAttempt.update({ where: { id: realDelivery.input.attemptId }, data: { status: "SUCCEEDED", phase: "RELEASE", finishedAt: new Date() } });
+      },
+      deliver: (input) => prismaDelivery.deliverReleased(input),
+    });
+    assert.equal(deliveryResult, "delivered");
+    assert.equal(transportCalls, 1);
+    assert.ok(providerKey.includes(realDelivery.input.invocationKey), "provider idempotency key should bind to invocation");
+    const dispatchKey = `report:${realDelivery.input.assessmentSessionId}:pass-1:${realDelivery.input.invocationKey}:part-1-of-1`;
+    const persistedDelivery = await prisma.patternworkV31ReportDelivery.findUniqueOrThrow({ where: { idempotencyKey: dispatchKey } });
+    assert.equal(persistedDelivery.attemptCount, 1);
+    assert.equal(persistedDelivery.status, "DELIVERED", "webhook received before send acknowledgement must win");
+    assert.equal(persistedDelivery.providerMessageId, messageId);
+    assert.equal(persistedDelivery.recipientEmailHash, emailLookupHash(recipient));
+    await prismaDelivery.deliverReleased(realDelivery.input);
+    assert.equal(transportCalls, 1, "a delivered idempotent record must not be sent again");
+  } finally {
+    for (const [key, value] of priorEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+
   console.log("Postgres report worker integration checks passed.");
 }
 

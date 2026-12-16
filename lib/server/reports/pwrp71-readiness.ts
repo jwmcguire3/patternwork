@@ -9,7 +9,12 @@ const REPORT_TYPES = ["MAP", "IFS", "PV", "ATT", "SYNTHESIS"] as const satisfies
 const DIGEST = /^[a-f0-9]{64}$/u;
 
 export interface ReviewedPwrp71QualificationManifest {
-  readonly manifestVersion: "pwrp71-qualification-1";
+  readonly manifestVersion: "pwrp71-qualification-1" | "pwrp71-representative-1";
+  readonly representative?: {
+    readonly profileId: string;
+    readonly fixtureSet: string;
+    readonly replaySha256: string;
+  };
   readonly status: "reviewed";
   readonly questionRelease: typeof PWQE51_RELEASE_IDENTITY.questionRelease;
   readonly routerVersion: typeof PWQE51_RELEASE_IDENTITY.routerVersion;
@@ -110,8 +115,16 @@ export async function assertPwrp71ReportActivationReady(input: {
   catch (error) { throw new Pwrp71ActivationError(`PWRP 7.1 qualification manifest is not valid JSON: ${error instanceof Error ? error.message : String(error)}`); }
   const manifestSha256 = sha256Canonical(parsed);
   if (manifestSha256 !== expectedDigest) throw new Pwrp71ActivationError("PWRP 7.1 qualification manifest does not match its deployment-pinned digest.");
-  if (!exactKeys(parsed, manifestKeys)
-    || parsed.manifestVersion !== "pwrp71-qualification-1" || parsed.status !== "reviewed"
+  const representative = parsed.manifestVersion === "pwrp71-representative-1";
+  const scope = object(parsed.representative);
+  if (representative && (!scope || !exactKeys(scope, ["profileId", "fixtureSet", "replaySha256"])
+    || typeof scope.profileId !== "string" || !/^C(?:0[1-9]|1[0-6])$/u.test(scope.profileId)
+    || (scope.fixtureSet !== "route-replays-v5" && scope.fixtureSet !== "route-replays-v6")
+    || !validDigest(scope.replaySha256))) {
+    throw new Pwrp71ActivationError("The representative review requires a pinned five-report route replay.");
+  }
+  if (!exactKeys(parsed, representative ? [...manifestKeys, "representative"] : manifestKeys)
+    || (!representative && parsed.manifestVersion !== "pwrp71-qualification-1") || parsed.status !== "reviewed"
     || parsed.questionRelease !== PWQE51_RELEASE_IDENTITY.questionRelease
     || parsed.routerVersion !== PWQE51_RELEASE_IDENTITY.routerVersion
     || parsed.questionSourceSha256 !== PWQE51_RELEASE_IDENTITY.sourceSha256
