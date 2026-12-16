@@ -17,7 +17,7 @@ The v3.1 implementation is complete and has passed its local acceptance gate. Pr
 - Pass 2 is optional and produces IFS, polyvagal (`PV`), attachment (`ATT`), and synthesis reports.
 - Answers, snapshots, report artifacts, encrypted PDFs, access tokens, and email delivery state are stored in PostgreSQL through Prisma.
 - Canonical report JSON is authoritative. Markdown and PDF files are validated derivatives.
-- Live database migration, OpenRouter qualification, representative report review, Vercel Workflow/cron deployment, and Resend verification remain deployment gates. Mocked or local success does not satisfy them.
+- Before enabling customer reports, verify the database migration, worker readiness, reviewed OpenRouter settings, representative outputs and Resend delivery. Track the production checks and outstanding decisions in [the release record](RECOVERY_STATUS.md).
 
 ## Current assessment release
 
@@ -65,12 +65,13 @@ Completion is evidence-driven, so the UI shows stage progress rather than promis
 | [`lib/server/openrouter/`](lib/server/openrouter/) | OpenRouter transport, no-collection routing, qualification ladder, activation binding, retry/escalation, usage, and cost-cap enforcement. |
 | [`lib/server/pdf/`](lib/server/pdf/) | Canonical Markdown-to-PDF rendering plus text, page-count, and rendered-page verification. |
 | [`lib/server/email/`](lib/server/email/) and [`emails/`](emails/) | Resend transport, email composition, BCC, attachment splitting, webhook state, and replay-safe delivery. |
-| [`workflows/pass-report.ts`](workflows/pass-report.ts) | Production Vercel Workflow entry point. Pass 1 generates `MAP`; Pass 2 generates `IFS`, `PV`, `ATT`, then `SYNTHESIS`. |
+| [`scripts/report-worker/`](scripts/report-worker/) | Production worker that claims durable report jobs and retries delivery. |
+| [`workflows/pass-report.ts`](workflows/pass-report.ts) | Pass 1 generates `MAP`. Pass 2 generates `IFS`, `PV`, `ATT`, then `SYNTHESIS`. |
 | [`prisma/schema.prisma`](prisma/schema.prisma) | PostgreSQL data model, including retained legacy models and additive v3.1 models. |
 | [`prisma/migrations/20260902150000_patternwork_v31_persistence/`](prisma/migrations/20260902150000_patternwork_v31_persistence/) | Additive v3.1 migration. It does not delete historical assessment data. |
 | [`specs/patternwork/`](specs/patternwork/) | Immutable, versioned PWQE5 question and PWQE6 report source packages plus pinned source hashes. Earlier packages remain as historical source files only. |
 | [`scripts/report-cli/`](scripts/report-cli/) | Local Codex report path reusing production packet, prompt, schema, validator, synthesis, PDF, and naming contracts. |
-| [`scripts/qualify-openrouter/`](scripts/qualify-openrouter/) | Live OpenRouter model qualification and explicit human-approval tooling. |
+| [`scripts/qualify-pwrp71/`](scripts/qualify-pwrp71/) | Current qualification, spending checks and human approval. The [earlier qualification commands](scripts/qualify-openrouter/) apply to PWQE5. |
 | [`tests/`](tests/) | Contract, safety/routing, UI, persistence, privacy, workflow, delivery, PDF, CLI, qualification, retention, and replay tests. |
 | [`docs/plans/pwqe5-production-integration/`](docs/plans/pwqe5-production-integration/) | PWQE5 migration run ledger, explicit no-legacy migration notes, and remaining production activation work. |
 | [`docs/pwqe6-report-workflow.md`](docs/pwqe6-report-workflow.md) | PWQE6 report packet, generation, lineage, artifact, and PDF validation boundaries. |
@@ -167,7 +168,9 @@ Do not extend these routes for v3.1, expose them as the new architecture, or rem
 
 PWQE 5.1 saves a queued attempt in the same transaction as the completed assessment snapshot. The [worker](scripts/report-worker/index.ts) runs [the pass workflow](workflows/pass-report.ts) outside a web request. PostgreSQL grants one worker a three-minute lease which it refreshes every 30 seconds. The provider journal reuses completed calls and retains the cost reservation for an interrupted call with unknown spend. A released pass retries email separately without regenerating or rebilling the reports.
 
-The production daemon uses [Dockerfile.worker](Dockerfile.worker). Apply the reviewed worker migration before starting it. Run `npm run reports:worker -- --check` in an environment with the production settings and PDF tools to check readiness without claiming work. Inspect the worker's `activated` flag and missing settings for both generation and mail readiness. Monitor [Vercel daemon quotas](https://vercel.com/docs/daemons/limits) because provisioned memory accrues even while the queue is empty.
+The production daemon uses [Dockerfile.worker](Dockerfile.worker). Apply the reviewed worker migration before starting it. Run `npm run reports:worker -- --check` in an environment with the production settings and PDF tools to check readiness without claiming work. Check for both `activated: true` and an empty `missing` list. An unapproved worker leaves the queue untouched. A missing mail setting can prevent delivery even when generation is ready.
+
+Check [Vercel daemon quotas](https://vercel.com/docs/daemons/limits) before promising continuous availability. The configured 1 GiB instance consumes the Hobby team's entire 420 GB-hour allowance in about 17.5 days, including idle time. Other instances and the active CPU limit can shorten that period. Jobs remain in PostgreSQL while the worker is stopped. Use hosting with sufficient capacity for full-month service.
 
 The workflow validates the snapshot, constructs or loads packets, initializes idempotent runs, calls the model, validates canonical output, records usage, builds synthesis, renders and verifies PDFs, releases the complete set atomically, and delivers email.
 
@@ -176,7 +179,7 @@ Important invariants:
 - OpenRouter receives only pseudonymous validated packets or a validated synthesis bundle. The projection excludes respondent names, account IDs, contact email, private notes, access tokens, cookies, and flat raw-answer exports.
 - Provider requests require structured JSON output and denied provider data collection. Zero-data-retention routing is not required or promised.
 - Outputs may not diagnose or infer unsupported trauma/origins/childhood, physiology or vagal state, global attachment style, exile, or advice beyond the supplied evidence.
-- An invalid response gets one repair attempt at the same tier, then one escalation tier.
+- PWRP 7.1 keeps the approved model throughout writing, evidence annotation and independent review. It allows one format correction for an invalid stage response and up to two substantive revisions under the [source policy](reporting/contracts/report_policy.json). A revision requires fresh validation and review. Optional edits cannot override a blocking finding.
 - Every call is checked against the remaining per-assessment cost cap before it is sent.
 - Usage records model/provider identifiers, generation IDs, attempts, input/output/reasoning tokens, and returned cost.
 - Invalid, incomplete, or over-budget work is not released or emailed.
@@ -273,7 +276,7 @@ npm run reports:qualify:pwrp71 -- offline --representative --fixture-set route-r
 
 For a paid trial, use `live --diagnostic-only` in place of `offline`, give the run a unique `--run-id` and set both caps to the authorized amounts in millionths of a dollar. Use `status <run-id>` to inspect the journal. After an interruption use `resume <run-id> --diagnostic-only` with both original cost flags and exactly the same amounts. A representative trial reconstructs one fictional person's two stages, verifies the packet used by each report and covers the semantic distinctions applicable to that profile. Full qualification still requires independent routing evidence and all 25 profiles.
 
-Use `review-package <run-id>` and read the five reports, their source links, review receipts, spend and model settings. The reviewer must supply their actual decision, notes and artifact references for each applicable case. Run `semantic-digest` on the completed evidence, then `validate-approval` and `manifest` with the independent approval. Deploy the exact reviewed JSON and canonical digest together to the web app and worker. A representative manifest explicitly records its limited scope. Neither generation nor preparing a review package activates the service.
+Use `review-package <run-id>` and read the reports, their source links, review receipts, spend and model settings. The semantic review template supplies the exact report references. It defaults to a failing judgment. The human reviewer checks those references, records the decision and notes for each applicable case, and signs off on coverage, overreach, omissions, evidence and model settings. Run `semantic-digest` on the completed evidence, then `validate-approval` and `manifest` with the independent approval. Deploy the exact reviewed JSON and canonical digest together to the web app and worker. A representative manifest explicitly records its limited scope. Neither generation nor preparing a review package activates the service.
 
 Verify Resend's signed events at `/api/resend-webhook`. An accepted send, a signed delivery event and a message found in the intended inbox are distinct checks. For a test, use only a designated test inbox, fictional data and no additional recipients.
 
