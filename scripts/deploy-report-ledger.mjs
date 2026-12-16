@@ -1,14 +1,21 @@
 // Run explicitly after a successful production build for the provider ledger release.
 // A normal build or preview must never run a database migration.
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PrismaClient } from "@prisma/client";
 
+const debug = "20261007090000_debug_report_runs";
 const ledger = "20261018120000_encrypted_report_provider_ledger";
-const migrations = readdirSync(new URL("../prisma/migrations/", import.meta.url), { withFileTypes: true })
+const reviewed = new Map([
+  [debug, "f6103853165ffe8322924da35ed11372be2efbd3cbf1d0d6a7edcdbfd049789d"],
+  [ledger, "969cdcfc8f5cf9d2ed3ea4054bf73c6aff3e0ec9bd9964058d532628cfa0b29e"],
+]);
+const directory = new URL("../prisma/migrations/", import.meta.url);
+const migrations = readdirSync(directory, { withFileTypes: true })
   .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
 
 export function checkTarget(env) {
@@ -19,14 +26,25 @@ export function checkTarget(env) {
   }
 }
 
-export function needsLedger(history) {
+export function pendingMigrations(history, tables) {
   const applied = new Set(history.map(row => row.migration_name));
-  if (migrations.at(-1) !== ledger || history.some(row => !row.finished_at) ||
+  const pending = migrations.filter(name => !applied.has(name));
+  if (migrations.at(-2) !== debug || migrations.at(-1) !== ledger || history.some(row => !row.finished_at) ||
       applied.size !== history.length || history.some(row => !migrations.includes(row.migration_name)) ||
-      migrations.some(name => name !== ledger && !applied.has(name))) {
+      pending.some(name => !reviewed.has(name)) || (applied.has(ledger) && !applied.has(debug))) {
     throw new Error("Unexpected migration history");
   }
-  return !applied.has(ledger);
+  if (!tables.history || !tables.sessions || !tables.attempts ||
+      tables.debug !== applied.has(debug) || tables.ledger !== applied.has(ledger)) {
+    throw new Error("Tables and recorded migrations disagree");
+  }
+  for (const name of pending) {
+    const sql = readFileSync(new URL(`${name}/migration.sql`, directory));
+    if (createHash("sha256").update(sql).digest("hex") !== reviewed.get(name)) {
+      throw new Error("Unreviewed migration contents");
+    }
+  }
+  return pending;
 }
 
 async function release() {
@@ -38,12 +56,13 @@ async function release() {
     db = new PrismaClient();
     await db.$connect();
     stage = "checking Patternwork tables";
-    const [tables] = await db.$queryRaw`
+    const readTables = () => db.$queryRaw`
       SELECT to_regclass('"_prisma_migrations"') IS NOT NULL AS history,
              to_regclass('"PatternworkV31AssessmentSession"') IS NOT NULL AS sessions,
              to_regclass('"PatternworkV31ReportWorkflowAttempt"') IS NOT NULL AS attempts,
              to_regclass('"PatternworkDebugReportRun"') IS NOT NULL AS debug,
              to_regclass('"PatternworkV31ReportProviderLedger"') IS NOT NULL AS ledger`;
+    const [tables] = await readTables();
     console.log("Release table checks", JSON.stringify(tables));
     stage = "reading Patternwork migration history";
     const history = () => db.$queryRaw`SELECT migration_name, finished_at FROM "_prisma_migrations" WHERE rolled_back_at IS NULL`;
@@ -56,21 +75,22 @@ async function release() {
       duplicate: applied.size !== rows.length,
       unfinished: rows.some(row => !row.finished_at),
     }));
-    const pending = needsLedger(rows);
-    if (!tables.sessions || !tables.attempts || !tables.debug || pending === tables.ledger) {
-      throw new Error("Tables and recorded migrations disagree");
-    }
-    if (pending) {
-      stage = "applying the report ledger migration";
+    const pending = pendingMigrations(rows, tables);
+    if (pending.length) {
+      stage = "applying the reviewed report migrations";
+      await db.$disconnect();
       const require = createRequire(import.meta.url);
       const prisma = resolve(dirname(require.resolve("prisma/package.json")), require("prisma/package.json").bin.prisma);
       execFileSync(process.execPath, [prisma, "migrate", "deploy"], { stdio: "pipe" });
     }
-    stage = "verifying the ledger and migration record";
-    if (needsLedger(await history())) throw new Error("Ledger migration still pending");
+    stage = "verifying both tables and migration records";
+    const [after] = await readTables();
+    if (pendingMigrations(await history(), after).length) throw new Error("Report migration still pending");
+    await db.$queryRaw`SELECT "id", "status", "workflowRunId", "profileId", "createdAt", "updatedAt"
+      FROM "PatternworkDebugReportRun" LIMIT 0`;
     await db.$queryRaw`SELECT "assessmentSessionId", "revision", "ledgerCiphertext", "ledgerNonce",
       "encryptionKeyVersion", "updatedAt" FROM "PatternworkV31ReportProviderLedger" LIMIT 0`;
-    console.log(pending ? "Report ledger applied and verified." : "Report ledger already current and verified.");
+    console.log(`Report ledger and debug tables verified. Applied ${pending.length} migrations.`);
   } catch (error) {
     // Keep connection details and database error payloads out of shared build logs.
     const code = [error.code, error.errorCode, error.stderr?.toString().match(/\bP\d{4}\b/)?.[0]]
