@@ -99,6 +99,29 @@ function reviewProblems(review: JsonObject, disposition: "blocking" | "correctio
   });
 }
 
+/** Revision advice has no authority to release a report. Use one intact set of
+ * grounded findings, never a proposal or a verdict assembled across attempts. */
+function manuscriptFeedback(
+  original: StageOutput, issues: readonly ValidationIssue[],
+  correction: StageOutput, correctionIssues: readonly ValidationIssue[],
+): StageOutput | undefined {
+  if (original.raw.verdict !== "accept" || correction.raw.verdict !== "accept") return;
+  const gradeConflict = (issue: ValidationIssue) => issue.code === "review_accept_with_criticism";
+  if (!correctionIssues.every(gradeConflict)) return;
+  if (issues.every(gradeConflict)) {
+    return reviewProblems(original.raw, "correction").length ? original : undefined;
+  }
+  // Only the corrected set can supply evidence when the original cited a
+  // missing observation. Require every finding to keep its identity and scope.
+  if (!issues.every(issue => gradeConflict(issue) || (issue.code === "review_reference" && issue.path.includes(".evidence_ids[")))) return;
+  const scope = (review: JsonObject) => (review.issues as JsonObject[]).map(
+    ({ id, owner, category, disposition, anchor_ids, layer_references }) => [id, owner, category, disposition, anchor_ids, layer_references ?? []],
+  );
+  if (digest(scope(original.raw)) === digest(scope(correction.raw)) && reviewProblems(correction.raw, "correction").length) {
+    return correction;
+  }
+}
+
 /** The calls are journaled by the caller. The runner returns a report only after review. */
 export async function runSourceAuthoredReport(options: SourceAuthoredReportOptions): Promise<SourceAuthoredReportResult> {
   const { reportType, packet, source, sourceRecord, canonicalSource, privacyIdentityContext, acceptedLayers } = structuredClone({
@@ -202,15 +225,9 @@ export async function runSourceAuthoredReport(options: SourceAuthoredReportOptio
       return failure("source_invalid", "The reviewer found an invalid source.", issues);
     }
     const failed = failure(`${input.stage}_validation_failed`, `The ${input.stage} failed its bounded format correction.`, issues);
-    // A contradictory acceptance cannot yield a receipt. If the findings themselves
-    // validated, keep the original corrections for a fresh manuscript and review.
-    const conflict = "review_accept_with_criticism";
-    if (input.stage === "source_review" && !correctionSeed && !("comparison" in input.data)
-      && checked.issues.length === 1 && checked.issues[0].code === conflict
-      && correction.value.raw.verdict === "accept"
-      && (corrected.ok || (corrected.issues.length === 1 && corrected.issues[0].code === conflict))
-      && reviewProblems(first.value.raw, "correction").length) {
-      return { ...failed, manuscriptRepair: first.value };
+    if (input.stage === "source_review" && !correctionSeed && !("comparison" in input.data)) {
+      const manuscriptRepair = manuscriptFeedback(first.value, checked.issues, correction.value, corrected.issues);
+      if (manuscriptRepair) return { ...failed, manuscriptRepair };
     }
     return failed;
   }

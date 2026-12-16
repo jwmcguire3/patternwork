@@ -346,6 +346,26 @@ test("substantively changed criticism gets only the remaining ordinary revision 
   assert.deepEqual(saved.filter(row => row.startsWith("accept:")), ["accept:attempt-10"]);
 });
 
+test("reference correction can inform a new manuscript only with the entire original finding scope", async () => {
+  const edit = { ...problem, disposition: "correction" };
+  const badReference = { ...accepted, issues: [{ ...edit, evidence_ids: ["unresolved"] }] };
+  const located = { ...conflicted, issues: [{ ...edit, requested_change: "Give the label as an idea." }] };
+  const run = await execute([{ manuscript: original }, annotation, badReference, located, { manuscript: revised }, annotation, accepted]);
+  assert.equal(run.result.ok, true);
+  assert.deepEqual(run.repairs, [{ id: "attempt-4", target: "manuscript", count: 1 }]);
+  assert.deepEqual(run.saved, ["annotation:attempt-2", "annotation:attempt-6", "accept:attempt-7"]);
+  const brief = (run.calls[4].data.repair as JsonObject).problems as JsonObject[];
+  assert.equal(brief[0].requested_change, located.issues[0].requested_change);
+  assert.match(JSON.stringify(brief), /I paused/u);
+  assert.doesNotMatch(JSON.stringify(brief), /unresolved|Never copy/u);
+  for (const change of [{ id: "different" }, { anchor_ids: ["title"] }, { category: "richness" },
+    { disposition: "precision_note" }, { evidence_ids: ["unresolved"] }]) {
+    const stopped = await execute([{ manuscript: original }, annotation, badReference, { ...located, issues: [{ ...edit, ...change }] }]);
+    assert.equal(stopped.result.ok, false);
+    assert.deepEqual(stopped.repairs, []);
+  }
+});
+
 test("a conflicted judgment cannot rescue invalid input, missing evidence, or exhausted repairs", async () => {
   const broken = { ...conflicted, issues: [{ ...problem, disposition: "correction", evidence_ids: ["stale"] }] };
   for (const [outputs, code, count] of [
