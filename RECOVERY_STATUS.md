@@ -2,6 +2,10 @@
 
 ## Patternwork release — 15 December 2026
 
+**Live and verified at 21:12 Eastern.** Vercel deployed `21ece24` from `codex/report-formulation-portrait-fixes` to `patternwork.io`. The production build took 88 seconds. The release applied the two October migrations and verified both tables, columns and migration records. Anonymous requests to `/`, `/reports` and `/assessment` returned HTTP 200 with the expected content. The deployment's first runtime log check over ten minutes returned no error or fatal entries. Both blocker streaks are clear. No retry is pending. This record follows the release and changes no application code.
+
+The release did not merge the branch into main, change the report activation settings or run a customer assessment. Live report generation and email delivery remain separate checks. No local report package or backup was uploaded. Vercel used the migration command for this deployment only. Normal builds do not run it.
+
 The user resumed work and requested a push and deployment. At 20:56 Eastern, `f39bf6c` had passed the local production build and was on the existing GitHub branch. Vercel was building its preview. The previous live commit `aed88e6` predates six merges on main including the additive encrypted provider ledger. Check the migration in `docs/report-development.md` before declaring the release ready. Qualifying and activating live report delivery remains separate.
 
 The production settings check first encountered a permission error in the Vercel connection, then the installed CLI denied access to the linked team. Two setup failures, no database operation attempted. The independent review confirmed that development settings cannot identify the production database. No further attempts to read settings. The preview finished for the exact SHA and served HTTP 200 with the Patternwork title at 20:57 Eastern. No stalled work cycles.
