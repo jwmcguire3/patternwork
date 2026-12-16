@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { preparePwrp71PendingReviewPackage, validatePwrp71ApprovalAndBuildManifest } from "../../lib/server/reports/qualification/approval.ts";
+import { preparePwrp71PendingReviewPackage, validatePwrp71ApprovalAndBuildManifest, writePwrp71PendingReviewPackage } from "../../lib/server/reports/qualification/approval.ts";
 import { runPwrp71Qualification } from "../../lib/server/reports/qualification/runner.ts";
 
 async function withRoots(run: (outputRoot: string) => Promise<void>): Promise<void> {
@@ -24,7 +24,14 @@ test("a representative replay reconstructs each layer without claiming full qual
     }
     const run = await runPwrp71Qualification(settings);
     const input = { outputRoot, runId: run.runId };
-    const review = await preparePwrp71PendingReviewPackage(input);
+    const { reviewPackage: review, semanticEvidenceTemplateFile } = await writePwrp71PendingReviewPackage(input);
+    const template = JSON.parse(await readFile(semanticEvidenceTemplateFile, "utf8"));
+    assert.equal(template.reviewedBy, "");
+    assert.equal(template.reviewedAt, "");
+    assert.deepEqual(template.cases, ["CQ01", "CQ03"].map(id => ({
+      id, verdict: "fail", notes: "",
+      reportRefs: run.results.map(({ profileId, reportType, artifactSha256 }) => ({ profileId, reportType, artifactSha256 })),
+    })));
     assert.equal(review.scope, "representative_replay");
     assert.equal(run.routeParity, "representative_replay");
     assert.equal(run.routingEvidenceFile, undefined);

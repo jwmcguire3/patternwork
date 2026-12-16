@@ -729,7 +729,14 @@ export async function writePwrp71PendingReviewPackage(input: {
     draftPinsSha256: reviewPackage.draftPinsSha256,
     reviewedBy: "",
     reviewedAt: "",
-    cases: reviewPackage.unresolvedCases.map((entry) => ({ id: entry.id, verdict: "fail", reportRefs: [], notes: "" })),
+    // Bind the available reports mechanically. The reviewer supplies every
+    // judgment and the final validator checks each reference against the files.
+    cases: reviewPackage.unresolvedCases.map((entry) => ({
+      id: entry.id, verdict: "fail", notes: "",
+      reportRefs: reviewPackage.outputs.flatMap(({ profileId, reportType, status, artifactSha256 }) =>
+        status === "accepted" && artifactSha256 && entry.requiredPlanIds.includes(profileId)
+          ? [{ profileId, reportType, artifactSha256 }] : []),
+    })),
   };
   await writeJsonAtomic(semanticEvidenceTemplateFile, template);
   return { reviewPackage, reviewPackageFile, semanticEvidenceTemplateFile };

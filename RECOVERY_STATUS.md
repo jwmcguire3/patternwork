@@ -2,6 +2,10 @@
 
 ## Live generation and delivery — 15 December 2026
 
+22:45 Eastern. Pushed 51250fc, preview passed and its production build is in progress. The review template now includes the applicable report references so a human does not have to copy output digests. Judgments default to fail, reviewer and notes stay blank. The three representative review tests, typecheck and lint passed. The old mock directory contained no saved package. Verified the actual template in the isolated mock test. Live call 14 in progress.
+
+22:43 Eastern. Correction to the State observation above. Call 13 contains an unnamed private theme in exile_assessments with no protector or IFS name. The guard flags any row in that field on a non-IFS report. Call 14 is the standard correction. Check its outcome before changing any validation, since journal replay requires the exact prior correction request. All requests so far use openai/gpt-6-luna at max.
+
 22:42 Eastern. Full suite passed 785/785. The live State first annotation mixed in IFS roles. Automatic correction is in progress at call 14. Reported cost USD 0.337512. Continue the same process and journal.
 
 22:40 Eastern. Both fixes replayed in memory with networking disabled against the original run. All six Mapping and five IFS request fingerprints matched. The next calls would be Mapping review and IFS manuscript repair with eight findings from the original review. All 24 targeted tests passed. TypeScript and scoped lint passed. Preserve all prior provider results and any changed validation evidence. Duplicate replay events no longer double-count the same repair. The independent resume audit confirms completed attempts are reusable under the same run ID and caps. Wait for exit and recheck every usage before resume. No active setup or no-progress streak.
